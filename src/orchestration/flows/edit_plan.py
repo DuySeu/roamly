@@ -88,7 +88,7 @@ def run(
             yield from token_events(text)
             return
         with deps.pool.connection() as conn:
-            jobs.enqueue(conn, trip.id, request=new_request.model_dump(mode="json"))
+            jobs.enqueue(conn, trip.id, request=new_request.model_dump(mode="json", by_alias=True))
         yield from token_events(f"{explanation}\n\n{localized(message, REPLAN_STARTED)}")
         return
 

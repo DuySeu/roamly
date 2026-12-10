@@ -14,7 +14,7 @@ from domain.currency import Currencies
 from domain.trip_request import TransportMode
 
 Category = Literal["transport", "accommodation", "food", "shopping", "service", "sightseeing"]
-PriceBasis = Literal["source", "estimate"]
+PriceBasis = Literal["source", "estimate", "visitor"]
 ItemStatus = Literal["planned", "booked", "paid"]
 WeatherBasis = Literal["forecast", "typical"]
 Leg = Literal["outbound", "return", "local"]
@@ -79,6 +79,7 @@ class PlanItem(_Frozen):
     status: ItemStatus = "planned"
     note: str | None = None
     option_id: str | None = None
+    getting_there: str | None = Field(default=None, max_length=120)
 
 
 # One date of the trip with its items in time order

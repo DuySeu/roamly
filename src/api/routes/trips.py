@@ -38,7 +38,7 @@ def create_trip(body: CreateTripBody, conn: Conn, deps: Deps) -> ApiResponse[Tri
         raise LimitExceeded("Daily trip limit reached for this name, try again tomorrow")
 
     # The trip and its job are written together, so a trip never waits without a job
-    request = body.model_dump(mode="json", exclude={"user_id", "message_id"})
+    request = body.model_dump(mode="json", by_alias=True, exclude={"user_id", "message_id"})
     trip = trips.create_trip(
         conn,
         body.user_id,
