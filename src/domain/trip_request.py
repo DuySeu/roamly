@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -117,20 +118,50 @@ class TripRequest(BaseModel):
         return self
 
 
+ProblemCode = Literal["start_in_past", "end_before_start", "too_long", "country_unsupported"]
+
+
+# A broken cross-field rule, without wording: the API and the chat word it their own way
+@dataclass(frozen=True)
+class RequestProblem:
+    code: ProblemCode
+    day: date | None = None
+    count: int = 0
+    country: str = ""
+
+
 # Rules that need more than one field or today's date; empty means valid
-def validate_request(request: TripRequest, today: date) -> list[str]:
-    errors = []
+def request_problems(request: TripRequest, today: date) -> list[RequestProblem]:
+    problems = []
     if request.start_date < today:
-        errors.append(f"start_date must be today ({today.isoformat()}) or later")
+        problems.append(RequestProblem("start_in_past", day=today))
     if request.end_date < request.start_date:
-        errors.append("end_date must not be before start_date")
+        problems.append(RequestProblem("end_before_start"))
     elif request.end_date - request.start_date >= timedelta(days=MAX_TRIP_DAYS):
-        errors.append(f"a trip lasts at most {MAX_TRIP_DAYS} days")
+        problems.append(RequestProblem("too_long", count=MAX_TRIP_DAYS))
     try:
         local_currency_for(request.destination.country_code)
     except ValueError:
-        errors.append(f"destination country {request.destination.country_code} is not supported")
-    return errors
+        problems.append(
+            RequestProblem("country_unsupported", country=request.destination.country_code)
+        )
+    return problems
+
+
+# The problems as the API's English messages; empty means valid
+def validate_request(request: TripRequest, today: date) -> list[str]:
+    messages = {
+        "start_in_past": "start_date must be today ({day}) or later",
+        "end_before_start": "end_date must not be before start_date",
+        "too_long": "a trip lasts at most {count} days",
+        "country_unsupported": "destination country {country} is not supported",
+    }
+    return [
+        messages[p.code].format(
+            day=p.day.isoformat() if p.day else "", count=p.count, country=p.country
+        )
+        for p in request_problems(request, today)
+    ]
 
 
 # Today's date in Vietnam, whatever the server's time zone

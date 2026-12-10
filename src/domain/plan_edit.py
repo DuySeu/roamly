@@ -14,6 +14,7 @@ from domain.plan import (
     Category,
     ChecklistItem,
     ItemStatus,
+    Leg,
     Money,
     Plan,
     PlanItem,
@@ -155,12 +156,37 @@ class PlanEdit(_Frozen):
     explanation: str
 
 
-# The edited plan, request changes for a re-plan, and one line per operation
+ChangeKind = Literal[
+    "add_item",
+    "update_item",
+    "remove_item",
+    "move_item",
+    "set_accommodation",
+    "choose_option",
+    "add_option",
+    "replace_day",
+    "update_checklist",
+    "update_request",
+]
+
+
+# What one operation changed, without wording: the chat reply words it in the visitor's language
+@dataclass(frozen=True)
+class Change:
+    kind: ChangeKind
+    title: str = ""
+    day: date | None = None
+    leg: Leg | None = None
+    count: int = 0
+    fields: tuple[str, ...] = ()
+
+
+# The edited plan, request changes for a re-plan, and one change per operation
 @dataclass(frozen=True)
 class EditResult:
     plan: Plan
     request_changes: RequestChanges | None
-    changed: list[str]
+    changed: list[Change]
 
 
 # Apply the edit to a copy of the plan; raise EditRejected with every problem found
@@ -173,13 +199,13 @@ def apply_edit(plan: Plan, edit: PlanEdit, request: TripRequest) -> EditResult:
         fields = sorted(changes.model_dump(exclude_none=True))
         if not fields:
             raise EditRejected(["update_request changes nothing"])
-        return EditResult(plan, changes, [f"Updated request: {', '.join(fields)}"])
+        return EditResult(plan, changes, [Change("update_request", fields=tuple(fields))])
 
     errors: list[str] = []
-    changed: list[str] = []
+    changed: list[Change] = []
     for op in edit.ops:
         try:
-            plan, line = _apply_op(plan, op, request)
+            plan, change = _apply_op(plan, op, request)
         except EditRejected as rejected:
             errors += rejected.errors
         except ValidationError as invalid:
@@ -188,27 +214,27 @@ def apply_edit(plan: Plan, edit: PlanEdit, request: TripRequest) -> EditResult:
                 for e in invalid.errors()
             ]
         else:
-            changed.append(line)
+            changed.append(change)
     if errors:
         raise EditRejected(errors)
     return EditResult(assign_ids(plan), None, changed)
 
 
 # Apply one operation and describe it
-def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, str]:
+def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, Change]:
     match op:
         case AddItem():
             day = _day_index(plan, request, op.date, op.op)
             item = op.item.model_copy(update={"id": next_id(plan, "it"), "option_id": None})
             plan = _set_items(plan, day, _insert_sorted(plan.days[day].items, item))
-            return plan, f"Added {item.id} {item.title} on {op.date.isoformat()}"
+            return plan, Change("add_item", title=item.title, day=op.date)
 
         case UpdateItem():
             day, pos = _find_item(plan, op.item_id, op.op)
             old = plan.days[day].items[pos]
             fields = op.changes.model_dump(exclude_none=True)
             new = PlanItem.model_validate({**old.model_dump(), **fields})
-            return _swap_item(plan, day, pos, new), f"Updated {new.id} {new.title}"
+            return _swap_item(plan, day, pos, new), Change("update_item", title=new.title)
 
         case RemoveItem():
             day, pos = _find_item(plan, op.item_id, op.op)
@@ -221,7 +247,7 @@ def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, str]:
                     ]
                 )
             plan = _set_items(plan, day, _without(plan.days[day].items, pos))
-            return plan, f"Removed {old.id} {old.title}"
+            return plan, Change("remove_item", title=old.title)
 
         case MoveItem():
             target = _day_index(plan, request, op.date, op.op)
@@ -233,7 +259,7 @@ def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, str]:
             item = PlanItem.model_validate({**item.model_dump(), **times})
             plan = _set_items(plan, day, _without(plan.days[day].items, pos))
             plan = _set_items(plan, target, _insert_sorted(plan.days[target].items, item))
-            return plan, f"Moved {item.id} {item.title} to {op.date.isoformat()}"
+            return plan, Change("move_item", title=item.title, day=op.date)
 
         case SetAccommodation():
             return _set_accommodation(plan, op, request)
@@ -246,7 +272,7 @@ def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, str]:
             plan = plan.model_copy(update={"transport_options": (*plan.transport_options, option)})
             if op.choose:
                 return _choose_option(plan, option.id, request, op.op)
-            return plan, f"Added {option.id} {option.summary} ({option.leg})"
+            return plan, Change("add_option", title=option.summary, leg=option.leg)
 
         case ReplaceDay():
             return _replace_day(plan, op, request)
@@ -255,7 +281,7 @@ def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, str]:
             known = {c.id for c in plan.checklist}
             entries = _keep_known_ids(op.items, known)
             plan = plan.model_copy(update={"checklist": entries})
-            return plan, f"Updated checklist ({len(entries)} entries)"
+            return plan, Change("update_checklist", count=len(entries))
 
         case UpdateRequest():
             raise EditRejected(["update_request must be the only operation in an edit"])
@@ -328,7 +354,9 @@ def _keep_known_ids[E: (PlanItem, ChecklistItem)](
 
 
 # Choose a listed stay or add a new one; only one stays chosen
-def _set_accommodation(plan: Plan, op: SetAccommodation, request: TripRequest) -> tuple[Plan, str]:
+def _set_accommodation(
+    plan: Plan, op: SetAccommodation, request: TripRequest
+) -> tuple[Plan, Change]:
     stays = plan.accommodation
     if op.accommodation_id is not None:
         if op.accommodation_id not in {a.id for a in stays}:
@@ -345,11 +373,13 @@ def _set_accommodation(plan: Plan, op: SetAccommodation, request: TripRequest) -
         stays = (*stays, new.model_copy(update={"id": chosen_id}))
     stays = tuple(a.model_copy(update={"chosen": a.id == chosen_id}) for a in stays)
     name = next(a.name for a in stays if a.id == chosen_id)
-    return plan.model_copy(update={"accommodation": stays}), f"Set accommodation {chosen_id} {name}"
+    return plan.model_copy(update={"accommodation": stays}), Change("set_accommodation", title=name)
 
 
 # Choose an option and swap the itinerary item that stands for the leg's chosen option
-def _choose_option(plan: Plan, option_id: str, request: TripRequest, op: str) -> tuple[Plan, str]:
+def _choose_option(
+    plan: Plan, option_id: str, request: TripRequest, op: str
+) -> tuple[Plan, Change]:
     option = next((o for o in plan.transport_options if o.id == option_id), None)
     if option is None:
         raise EditRejected([f"{op}: unknown transport option id {option_id}"])
@@ -359,9 +389,9 @@ def _choose_option(plan: Plan, option_id: str, request: TripRequest, op: str) ->
         for o in plan.transport_options
     )
     plan = plan.model_copy(update={"transport_options": options})
-    line = f"Chose {option_id} for {option.leg}"
+    change = Change("choose_option", title=option.summary, leg=option.leg)
     if option.leg == "local":
-        return plan, line
+        return plan, change
 
     when = request.start_date if option.leg == "outbound" else request.end_date
     target = _day_index(plan, request, when, op)
@@ -369,18 +399,18 @@ def _choose_option(plan: Plan, option_id: str, request: TripRequest, op: str) ->
         for p, item in enumerate(day.items):
             if item.option_id in others | {option_id}:
                 new = transport_item(option, day.date).model_copy(update={"id": item.id})
-                return _swap_item(plan, d, p, new), line
+                return _swap_item(plan, d, p, new), change
 
     new = transport_item(option, plan.days[target].date).model_copy(
         update={"id": next_id(plan, "it")}
     )
     day_items = plan.days[target].items
     ordered = (new, *day_items) if option.leg == "outbound" else (*day_items, new)
-    return _set_items(plan, target, ordered), line
+    return _set_items(plan, target, ordered), change
 
 
 # Replace one day's items, keeping the transport items that stand for chosen options
-def _replace_day(plan: Plan, op: ReplaceDay, request: TripRequest) -> tuple[Plan, str]:
+def _replace_day(plan: Plan, op: ReplaceDay, request: TripRequest) -> tuple[Plan, Change]:
     day = _day_index(plan, request, op.date, op.op)
     old = plan.days[day].items
     known = {i.id for i in old if not i.option_id}
@@ -391,9 +421,7 @@ def _replace_day(plan: Plan, op: ReplaceDay, request: TripRequest) -> tuple[Plan
             ordered = (item, *ordered)
         else:
             ordered = _insert_sorted(ordered, item)
-    return _set_items(
-        plan, day, ordered
-    ), f"Replaced day {op.date.isoformat()} ({len(items)} items)"
+    return _set_items(plan, day, ordered), Change("replace_day", day=op.date, count=len(items))
 
 
 # The leg of the option a transport item stands for

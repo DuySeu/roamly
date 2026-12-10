@@ -197,6 +197,37 @@ describe("ChatPanel", () => {
     });
   });
 
+  it("edit_reply_in_the_trip_chat_gets_the_action_bar_without_a_reload", async () => {
+    const { user } = renderApp(`/trips/${DOMESTIC_TRIP_ID}?tab=transport`);
+    await screen.findByRole("heading", { level: 1, name: /Đà Lạt in 4 days/ });
+    await openTripChat(user);
+    await user.type(composer(), "Switch to the flight{Enter}");
+    await waitFor(() => expect(screen.getByText("Plan updated")).toBeInTheDocument());
+    expect(await screen.findAllByRole("toolbar", { name: "Message actions" })).toHaveLength(1);
+  });
+
+  it("replan_reply_in_the_trip_chat_gets_the_action_bar_without_a_reload", async () => {
+    const { user } = renderApp(`/trips/${DOMESTIC_TRIP_ID}`);
+    await screen.findByRole("heading", { level: 1, name: /Đà Lạt in 4 days/ });
+    await openTripChat(user);
+    await user.type(composer(), "Make it 4 people{Enter}");
+    await screen.findByText(/Re-planning started/);
+    expect(await screen.findAllByRole("toolbar", { name: "Message actions" })).toHaveLength(1);
+  });
+
+  it("edit_reply_in_a_chat_opened_from_history_gets_the_action_bar", async () => {
+    const { user } = renderApp(`/trips/${DOMESTIC_TRIP_ID}?tab=transport`);
+    await screen.findByRole("heading", { level: 1, name: /Đà Lạt in 4 days/ });
+    await openTripChat(user);
+    await user.click(screen.getByRole("button", { name: "Chat history" }));
+    await user.click(await screen.findByRole("button", { name: /^Where should we go in December\?/ }));
+    await screen.findAllByRole("button", { name: "Plan this trip" });
+    const before = screen.queryAllByRole("toolbar", { name: "Message actions" }).length;
+    await user.type(composer(), "Switch to the flight{Enter}");
+    await waitFor(() => expect(screen.getByText("Plan updated")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByRole("toolbar", { name: "Message actions" })).toHaveLength(before + 1));
+  });
+
   it("conflict_409_reloads_trip_shows_notice_and_keeps_draft", async () => {
     const { user } = renderApp(`/trips/${DOMESTIC_TRIP_ID}`);
     await screen.findByRole("heading", { level: 1, name: /Đà Lạt in 4 days/ });
@@ -704,6 +735,14 @@ describe("ChatPanel", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(dislike).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByText("Thanks for your feedback")).not.toBeInTheDocument();
+  });
+
+  it("welcome_panel_shows_the_app_logo", async () => {
+    renderApp("/chat");
+    const heading = await screen.findByRole("heading", { name: "Where would you like to go?" });
+    const welcome = heading.closest("section") as HTMLElement;
+    expect(welcome.querySelector("svg")).toHaveAttribute("width", "48");
+    expect(welcome.querySelector(".lucide-sparkles")).toBeNull();
   });
 
   it("streaming_reply_has_no_action_bar", async () => {

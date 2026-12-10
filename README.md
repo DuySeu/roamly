@@ -118,7 +118,7 @@ docker compose up -d db
 PYTHONPATH=src python scripts/migrate.py
 
 PYTHONPATH=src uvicorn api.main:app_factory --factory --reload                    # API
-PYTHONPATH=src watchfiles --filter python "python -m service.worker.worker" src   # worker
+PYTHONPATH=src watchfiles --filter python service.worker.worker.main src         # worker
 cd frontend && npm install && npm run dev                                         # frontend
 ```
 

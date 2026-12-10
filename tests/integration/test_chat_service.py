@@ -339,12 +339,29 @@ def test_edit_overwrites_plan_before_any_token(db_pool, db_conn, conversation, r
     assert reply[0] == ChatEvent("plan", {"plan_revision": ready_trip.plan_revision + 1})
     assert reply[1].type == "token"
     text = spoken(events)
-    assert "Renamed the walk." in text and "Updated it_3 Cafe by the lake" in text
+    assert "Renamed the walk." in text and "Updated Cafe by the lake" in text
     saved = get_trip(db_conn, ready_trip.id)
     assert saved.plan_revision == ready_trip.plan_revision + 1
     assert saved.plan is not None
     titles = [i["title"] for d in saved.plan["days"] for i in d["items"]]
     assert "Cafe by the lake" in titles and saved.model_id == "m"
+
+
+def test_vietnamese_edit_lists_changes_in_vietnamese(db_pool, conversation, ready_trip):
+    rig = Rig(db_pool, [route("edit_plan"), RENAME])
+    events = rig.say(conversation.id, "Đổi tên chỗ đi dạo", ready_trip, ready_trip.plan_revision)
+    text = spoken(events)
+    assert "Đã đổi:\n- Cập nhật Cafe by the lake" in text and "it_3" not in text
+
+
+def test_request_change_lists_the_field_before_the_replan_notice(db_pool, conversation, ready_trip):
+    rig = Rig(db_pool, [route("edit_plan"), CHANGE_TRAVELERS])
+    events = rig.say(
+        conversation.id, "đổi số người đi thành 3", ready_trip, ready_trip.plan_revision
+    )
+    text = spoken(events)
+    assert "Cập nhật chuyến đi: số người" in text
+    assert text.index("số người") < text.index("Đã bắt đầu lập lại kế hoạch")
 
 
 def test_edit_that_cannot_be_repaired_is_a_polite_reply_and_saves_no_plan(
@@ -393,6 +410,17 @@ def test_update_request_with_invalid_dates_queues_nothing(
     events = rig.say(conversation.id, "Go in January", ready_trip, ready_trip.plan_revision)
     assert "cannot make that change" in spoken(events)
     assert active_job(db_conn, ready_trip.id) is None
+
+
+def test_refused_request_change_is_explained_in_vietnamese(db_pool, conversation, ready_trip):
+    early = edit_answer(
+        {"op": "update_request", "changes": {"start_date": "2026-01-01", "end_date": "2026-01-03"}}
+    )
+    rig = Rig(db_pool, [route("edit_plan"), early])
+    events = rig.say(conversation.id, "Đi vào tháng một", ready_trip, ready_trip.plan_revision)
+    text = spoken(events)
+    assert "Mình không thể thay đổi như vậy: ngày đi phải từ hôm nay" in text
+    assert "start_date" not in text
 
 
 def test_research_searches_once_with_router_task_text(db_pool, db_conn, conversation, ready_trip):
