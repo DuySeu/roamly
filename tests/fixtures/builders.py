@@ -42,6 +42,17 @@ def dalat_request(**overrides: Any) -> TripRequest:
     return TripRequest.model_validate({**DALAT_FIELDS, **overrides})
 
 
+# The Da Lat request from Hà Nội with the visitor's flights, motorbike and hotel chosen
+def dalat_fixed_request(**overrides: Any) -> TripRequest:
+    leg = {"mode": "flight", "depart_time": "08:00", "price_per_person": "1500000"}
+    fields = {
+        "origin": "Hà Nội",
+        "transport": {"outbound": leg, "return": leg, "local_mode": "motorbike"},
+        "stay": {"text": "Hotel A", "price_per_night": "800000"},
+    }
+    return dalat_request(**{**fields, **overrides})
+
+
 # The Bangkok request (5 days, 4 nights, 2 travelers, THB); overrides replace form fields
 def bangkok_request(**overrides: Any) -> TripRequest:
     return TripRequest.model_validate({**BANGKOK_FIELDS, **overrides})
