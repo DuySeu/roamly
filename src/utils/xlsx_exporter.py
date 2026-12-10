@@ -81,9 +81,10 @@ def _amount_text(value: Decimal) -> str:
     return f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
-# The note column: the item's note, the price when it is not in column E, the estimate marker
+# The note column: how to get there, the item's note, the price when it is not in column E,
+# the estimate marker
 def _note_text(item: PlanItem, in_column_e: bool, language: Language) -> str | None:
-    parts = [item.note] if item.note else []
+    parts = [part for part in (item.getting_there, item.note) if part]
     priced = item.price_per_person > 0
     if priced and not in_column_e:
         amount = _amount_text(item.price_per_person)
