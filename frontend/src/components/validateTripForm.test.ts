@@ -14,6 +14,14 @@ const valid: TripFormValues = {
   budget_scope: "per_person",
   budget_auto: false,
   notes: "  ",
+  transport_auto: true,
+  outbound: { mode: "flight", depart_time: "", price: "" },
+  return_same: true,
+  return_leg: { mode: "flight", depart_time: "", price: "" },
+  local_mode: "motorbike",
+  stay_auto: true,
+  stay_text: "",
+  stay_price: "",
 };
 
 describe("validateTripForm", () => {
@@ -75,5 +83,66 @@ describe("validateTripForm", () => {
 
   it("from_draft_with_only_a_month_leaves_dates_empty", () => {
     expect(fromDraft({ month: "2026-12" }, null)).toMatchObject({ start_date: "", end_date: "" });
+  });
+});
+
+describe("transport and stay", () => {
+  it("stay_text_required_when_not_auto", () => {
+    const errors = validateTripForm({ ...valid, stay_auto: false, stay_text: "  " }, TODAY);
+    expect(errors.stay_text).toBe("form.errors.stayText");
+  });
+
+  it("stay_text_over_200_is_an_error", () => {
+    expect(validateTripForm({ ...valid, stay_auto: false, stay_text: "a".repeat(200) }, TODAY).stay_text).toBeUndefined();
+    expect(validateTripForm({ ...valid, stay_auto: false, stay_text: "a".repeat(201) }, TODAY).stay_text).toBe("form.errors.stayText");
+  });
+
+  it("return_copies_outbound_when_same", () => {
+    const values: TripFormValues = {
+      ...valid,
+      transport_auto: false,
+      outbound: { mode: "train", depart_time: "08:00", price: "1500000" },
+      return_leg: { mode: "bus", depart_time: "", price: "" },
+      local_mode: "walk",
+    };
+    expect(toCreateTripBody(values, "u1", "en").transport).toEqual({
+      outbound: { mode: "train", depart_time: "08:00", price_per_person: "1500000" },
+      return: { mode: "train", depart_time: "08:00", price_per_person: "1500000" },
+      local_mode: "walk",
+    });
+    const own = toCreateTripBody({ ...values, return_same: false }, "u1", "en").transport;
+    expect(own?.return).toEqual({ mode: "bus", depart_time: null, price_per_person: null });
+  });
+
+  it("auto_sends_null_transport_and_stay", () => {
+    const body = toCreateTripBody(valid, "u1", "en");
+    expect([body.transport, body.stay]).toEqual([null, null]);
+  });
+
+  it("same_day_trip_sends_null_stay", () => {
+    const values = { ...valid, end_date: valid.start_date, stay_auto: false, stay_text: "Hotel A", stay_price: "800000" };
+    expect(toCreateTripBody(values, "u1", "en").stay).toBeNull();
+    expect(toCreateTripBody({ ...values, end_date: "2026-12-04" }, "u1", "en").stay).toEqual({
+      text: "Hotel A",
+      price_per_night: "800000",
+    });
+  });
+
+  it("zero_price_is_an_error", () => {
+    const values: TripFormValues = {
+      ...valid,
+      transport_auto: false,
+      return_same: false,
+      outbound: { mode: "flight", depart_time: "", price: "0" },
+      return_leg: { mode: "flight", depart_time: "", price: "0" },
+      stay_auto: false,
+      stay_text: "Hotel A",
+      stay_price: "0",
+    };
+    expect(validateTripForm(values, TODAY)).toMatchObject({
+      outbound_price: "form.errors.price",
+      return_price: "form.errors.price",
+      stay_price: "form.errors.price",
+    });
   });
 });

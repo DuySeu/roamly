@@ -45,6 +45,7 @@ Trong lúc trả lời, stream gửi event `progress` ngay trước mỗi bướ
 - `advice`: `searching_web` (detail là câu tìm), `writing_answer`.
 - `normal_answer`: `writing_answer`.
 - `edit_plan`: `editing_plan`. Không có bước nào sau lời gọi LLM: stream bị client đóng sẽ dừng ở `yield` kế tiếp, nên một `yield` giữa model và lúc lưu plan hoặc xếp job sẽ làm mất thay đổi.
+- `edit_plan` giữ plan ở một lựa chọn mỗi chặng và một chỗ ở: `add_transport_option` thay mọi option cùng chặng bằng option mới (trường `choose` bị bỏ qua), `update_transport_option` chỉ đổi các trường được gửi của một option (giờ khởi hành gửi dạng `HH:MM`, ngày lấy theo chặng) và viết lại item lịch trình gắn với option đang chọn, `set_accommodation` với `accommodation` mới bỏ các chỗ ở khác (với `accommodation_id` thì chọn chỗ ở có sẵn). Sau khi qua `check_plan`, `choices_from_plan` đọc lại `transport`/`stay` của request từ lựa chọn trong plan; nếu khác request thì `trips.save_plan` ghi luôn request mới cùng plan (trip tạo bằng AI không có `transport`/`stay` nên giữ nguyên null).
 - `discover`: thẻ hỏi nhu cầu không có bước; khi gợi ý: `searching_web` (detail là các câu tìm, nối bằng " · "), `suggesting_destinations`.
 - `create_trip`: không có bước nào, vì không có `yield` nào được đứng trước lúc lưu form: form phải được lưu cả khi client đã rời đi.
 - `hotel_search` / `flight_search`: `searching_hotels` / `searching_flights` (detail là câu tìm kèm tháng), `writing_options`. Thẻ chờ ngày không có bước.

@@ -12,17 +12,22 @@ export const TRAVEL_STYLES = [
   "luxury",
   "budget",
 ] as const;
-export const TRANSPORT_MODES = ["flight", "train", "bus", "car", "motorbike", "boat"] as const;
+export const TRANSPORT_MODES = ["flight", "train", "bus", "car", "motorbike", "boat", "walk"] as const;
+// What the visitor can pick for a long leg, and for getting around at the destination
+export const LEG_MODES = ["flight", "train", "bus", "car", "motorbike", "boat"] as const;
+export const LOCAL_MODES = ["walk", "motorbike", "car", "bus"] as const;
 export const ACTIVE_STATUSES = ["queued", "researching", "planning"] as const;
 export const CHAT_EVENT_TYPES = ["token", "plan", "metadata", "progress", "error", "done"] as const;
 
 export type TravelStyle = (typeof TRAVEL_STYLES)[number];
 export type TransportMode = (typeof TRANSPORT_MODES)[number];
+export type LegMode = (typeof LEG_MODES)[number];
+export type LocalMode = (typeof LOCAL_MODES)[number];
 export type TripStatus = (typeof ACTIVE_STATUSES)[number] | "ready" | "failed";
 export type Category = "transport" | "accommodation" | "food" | "shopping" | "service" | "sightseeing";
 export type BudgetScope = "per_person" | "total";
 export type Language = "en" | "vi";
-export type PriceBasis = "source" | "estimate";
+export type PriceBasis = "source" | "estimate" | "visitor";
 export type ItemStatus = "planned" | "booked" | "paid";
 export type WeatherBasis = "forecast" | "typical";
 export type Leg = "outbound" | "return" | "local";
@@ -108,6 +113,7 @@ export interface PlanItem {
   status: ItemStatus;
   note: string | null;
   option_id: string | null;
+  getting_there: string | null;
 }
 
 export interface PlanDay {
@@ -174,6 +180,24 @@ export interface Plan {
   tips: string[];
 }
 
+// One long leg the visitor has fixed; a missing time or price is null
+export interface LegChoice {
+  mode: LegMode;
+  depart_time: string | null;
+  price_per_person: string | null;
+}
+
+export interface TransportChoice {
+  outbound: LegChoice;
+  return: LegChoice;
+  local_mode: LocalMode;
+}
+
+export interface StayChoice {
+  text: string;
+  price_per_night: string | null;
+}
+
 export interface Trip {
   id: string;
   destination: Destination;
@@ -188,6 +212,9 @@ export interface Trip {
   local_currency: string | null;
   language: Language;
   notes: string | null;
+  // Null: the visitor left it to the AI
+  transport: TransportChoice | null;
+  stay: StayChoice | null;
   status: TripStatus;
   stage: TripStage | null;
   failure_reason: string | null;
@@ -224,6 +251,9 @@ export interface CreateTripBody {
   budget_scope: BudgetScope | null;
   language: Language;
   notes: string | null;
+  // Null: the visitor left it to the AI
+  transport: TransportChoice | null;
+  stay: StayChoice | null;
   // The chat trip form this trip is made from
   message_id?: string;
 }

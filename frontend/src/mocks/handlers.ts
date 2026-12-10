@@ -316,6 +316,8 @@ export const handlers = [
       local_currency: country === "VN" ? null : (COUNTRY_CURRENCY[country] ?? null),
       language: body.language,
       notes: body.notes,
+      transport: body.transport ?? null,
+      stay: body.stay ?? null,
       status: "queued",
       stage: null,
       failure_reason: null,
@@ -450,6 +452,7 @@ function firstBrokenRule(body: CreateTripBody): string | null {
   }
   if ((body.budget_amount === null) !== (body.budget_scope === null)) return "budget_amount and budget_scope are given together";
   if (body.budget_amount !== null && !(Number(body.budget_amount) > 0)) return "The budget must be above 0";
+  if (body.stay && body.start_date === body.end_date) return "A same-day trip has no stay";
   if (body.language !== "en" && body.language !== "vi") return "Unknown language";
   if ((body.notes ?? "").length > MAX_NOTES) return "Notes can be at most 2000 characters";
   return null;

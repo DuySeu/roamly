@@ -296,3 +296,58 @@ def test_checklist_item_marked_done_is_ticked():
     ws = export(plan, dalat_request())["Checklist"]
     row = next(r for r in range(3, 32) if ws[f"B{r}"].value == done.label)
     assert ws[f"A{row}"].value == "☑"
+
+
+# The plan with every item whose title starts with the prefix changed by the update
+def with_item(plan: Plan, prefix: str, **update: Any) -> Plan:
+    days = tuple(
+        day.model_copy(
+            update={
+                "items": tuple(
+                    i.model_copy(update=update) if i.title.startswith(prefix) else i
+                    for i in day.items
+                )
+            }
+        )
+        for day in plan.days
+    )
+    return plan.model_copy(update={"days": days})
+
+
+def test_note_shows_getting_there():
+    plan = with_item(
+        dalat_plan(),
+        "Xe giường nằm",
+        note="Đặt vé trước",
+        getting_there="Đi xe ôm 10 phút đến bến",
+    )
+    ws = export(plan, dalat_request())["Itinerary"]
+    row = next(r for r in item_rows(ws) if ws[f"C{r}"].value.startswith("Xe giường nằm"))
+    assert ws[f"G{row}"].value == "Đi xe ôm 10 phút đến bến Đặt vé trước"
+
+
+def test_visitor_price_has_no_estimate_marker():
+    plan = with_item(dalat_plan(), "Cơm trưa gà nướng", price_basis="visitor")
+    ws = export(plan, dalat_request())["Itinerary"]
+    lunch = next(r for r in item_rows(ws) if ws[f"C{r}"].value.startswith("Cơm trưa gà nướng"))
+    assert ws[f"G{lunch}"].value == "120,000 VND/người"
+
+
+def test_walk_mode_text():
+    vi = export(with_item(dalat_plan(), "Xe giường nằm", transport_mode="walk"), dalat_request())
+    en = export(
+        with_item(bangkok_plan(), "Flight SGN", transport_mode="walk"),
+        bangkok_request(),
+    )
+    vi_row = next(
+        r
+        for r in item_rows(vi["Itinerary"])
+        if vi["Itinerary"][f"C{r}"].value.startswith("Xe giường nằm")
+    )
+    en_row = next(
+        r
+        for r in item_rows(en["Itinerary"])
+        if en["Itinerary"][f"C{r}"].value.startswith("Flight SGN")
+    )
+    assert vi["Itinerary"][f"D{vi_row}"].value == "Đi bộ"
+    assert en["Itinerary"][f"D{en_row}"].value == "Walk"

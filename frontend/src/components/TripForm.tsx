@@ -1,6 +1,6 @@
 import { Check, Lightbulb } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { TRAVEL_STYLES, type TravelStyle } from "../api/api.types.ts";
+import { LEG_MODES, LOCAL_MODES, TRAVEL_STYLES, type TravelStyle } from "../api/api.types.ts";
 import type { ApiError } from "../api/client.ts";
 import { addDays, locale, todayInVietnam } from "../format/dates.ts";
 import { COUNTRY_CURRENCY } from "../format/money.ts";
@@ -8,7 +8,7 @@ import { errorKey } from "../i18n/errorKey.ts";
 import { type MessageKey, useLanguage, useT } from "../i18n/LanguageProvider.tsx";
 import { PlaceSearch } from "./PlaceSearch.tsx";
 import { BANNER, BUTTON, CARD, FIELD, FIELD_ERROR, HELP, INPUT, LABEL, TEXTAREA } from "../styles/recipes.ts";
-import { type TripFormErrors, type TripFormValues, validateTripForm } from "./validateTripForm.ts";
+import { hasNoNights, type LegValues, type TripFormErrors, type TripFormValues, validateTripForm } from "./validateTripForm.ts";
 
 const MAX_TRIP_DAYS = 30;
 const MAX_TRAVELERS = 50;
@@ -18,6 +18,12 @@ const LEGEND = `${LABEL} mb-2`;
 const CHIP =
   "group inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border border-input bg-card px-4 text-sm font-medium select-none hover:border-primary has-checked:border-primary has-checked:bg-accent has-checked:text-accent-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring";
 const CHIP_CHECK = "hidden group-has-checked:inline";
+
+const RADIO_ROW = "flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2";
+const RADIO = "inline-flex cursor-pointer items-center gap-2";
+const RADIO_INPUT = "size-5 accent-primary";
+
+type FieldKey = keyof TripFormErrors;
 
 interface Props {
   initialValues: TripFormValues;
@@ -54,7 +60,11 @@ export function TripForm({
   const errors = hasTried ? validateTripForm(values, today) : initialErrors;
   const country = values.destination?.country_code;
   const localCurrency = country && country !== "VN" ? COUNTRY_CURRENCY[country] : undefined;
-  const budgetDisplay = values.budget_amount ? new Intl.NumberFormat(locale(lang)).format(Number(values.budget_amount)) : "";
+  // Digits shown with the locale's thousands separator
+  const grouped = (digits: string) => (digits ? new Intl.NumberFormat(locale(lang)).format(Number(digits)) : "");
+  const toDigits = (typed: string) => typed.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  const budgetDisplay = grouped(values.budget_amount);
+  const showStay = !hasNoNights(values);
   const submitKey = submit.error ? errorKey(submit.error) : null;
   const isQuota = submit.error?.code === "quota_exhausted" || submit.error?.code === "rate_limited";
 
@@ -71,6 +81,57 @@ export function TripForm({
         : [...prev.travel_styles, style],
     }));
 
+  // Replace one field of a leg
+  const setLeg = (key: "outbound" | "return_leg", patch: Partial<LegValues>) =>
+    setValues((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }));
+
+  // Mode, departure time and price of one leg
+  const legFields = (key: "outbound" | "return_leg", leg: "form.outbound" | "form.return", priceError: FieldKey) => {
+    const name = t(leg);
+    const current = values[key];
+    return (
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <select
+          className={INPUT}
+          aria-label={t("form.legMode", { leg: name })}
+          value={current.mode}
+          onChange={(event) => setLeg(key, { mode: event.target.value as LegValues["mode"] })}
+        >
+          {LEG_MODES.map((mode) => (
+            <option key={mode} value={mode}>
+              {t(`mode.${mode}`)}
+            </option>
+          ))}
+        </select>
+        <div className={FIELD}>
+          <input
+            type="time"
+            className={`${INPUT} tabular-nums`}
+            aria-label={t("form.legTime", { leg: name })}
+            value={current.depart_time}
+            onChange={(event) => setLeg(key, { depart_time: event.target.value })}
+          />
+          <p className={HELP}>{t("form.legTimeHint")}</p>
+        </div>
+        <div className={FIELD}>
+          <input
+            id={`trip-${priceError}`}
+            className={`${INPUT} tabular-nums`}
+            inputMode="numeric"
+            autoComplete="off"
+            aria-label={t("form.legPrice", { leg: name })}
+            placeholder={t("form.legPricePlaceholder")}
+            value={grouped(current.price)}
+            onChange={(event) => setLeg(key, { price: toDigits(event.target.value) })}
+            {...describe(priceError)}
+          />
+          <p className={HELP}>{t("form.legPriceHint")}</p>
+          {errorFor(priceError)}
+        </div>
+      </div>
+    );
+  };
+
   // Validate everything; on errors move focus to the first broken field
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -85,11 +146,11 @@ export function TripForm({
   };
 
   // Props shared by every field with an error slot
-  const describe = (key: keyof TripFormValues) => ({
+  const describe = (key: FieldKey) => ({
     "aria-invalid": errors[key] !== undefined,
     "aria-describedby": errors[key] ? `trip-${key}-error` : undefined,
   });
-  const errorFor = (key: keyof TripFormValues) => {
+  const errorFor = (key: FieldKey) => {
     const message = errors[key];
     return message ? (
       <p id={`trip-${key}-error`} className={FIELD_ERROR}>
@@ -284,13 +345,140 @@ export function TripForm({
               inputMode="numeric"
               autoComplete="off"
               value={budgetDisplay}
-              onChange={(event) => set("budget_amount", event.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, ""))}
+              onChange={(event) => set("budget_amount", toDigits(event.target.value))}
               {...describe("budget_amount")}
             />
             {errorFor("budget_amount")}
           </div>
         )}
       </div>
+
+      <fieldset className={FIELDSET}>
+        <legend className={LEGEND}>{t("form.transport")}</legend>
+        <div className={RADIO_ROW}>
+          <label className={RADIO}>
+            <input
+              type="radio"
+              className={RADIO_INPUT}
+              name="transport_choice"
+              checked={values.transport_auto}
+              onChange={() => set("transport_auto", true)}
+            />
+            {t("form.transportAuto")}
+          </label>
+          <label className={RADIO}>
+            <input
+              type="radio"
+              className={RADIO_INPUT}
+              name="transport_choice"
+              checked={!values.transport_auto}
+              onChange={() => set("transport_auto", false)}
+            />
+            {t("form.transportOwn")}
+          </label>
+        </div>
+        {values.transport_auto ? (
+          <p className={HELP}>{t("form.transportAutoHint")}</p>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <div className={FIELD}>
+              <span className={LABEL}>{t("form.outbound")}</span>
+              {legFields("outbound", "form.outbound", "outbound_price")}
+            </div>
+            <div className={FIELD}>
+              <span className={LABEL}>{t("form.return")}</span>
+              <label className={RADIO}>
+                <input
+                  type="checkbox"
+                  className={RADIO_INPUT}
+                  checked={values.return_same}
+                  onChange={(event) => set("return_same", event.target.checked)}
+                />
+                {t("form.returnSame")}
+              </label>
+              {!values.return_same && legFields("return_leg", "form.return", "return_price")}
+            </div>
+            <div className={FIELD}>
+              <label className={LABEL} htmlFor="trip-local_mode">
+                {t("form.localMode")}
+              </label>
+              <select
+                id="trip-local_mode"
+                className={INPUT}
+                value={values.local_mode}
+                onChange={(event) => set("local_mode", event.target.value as TripFormValues["local_mode"])}
+              >
+                {LOCAL_MODES.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {t(`mode.${mode}`)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+      </fieldset>
+
+      {showStay && (
+        <fieldset className={FIELDSET}>
+          <legend className={LEGEND}>{t("form.stay")}</legend>
+          <div className={RADIO_ROW}>
+            <label className={RADIO}>
+              <input
+                type="radio"
+                className={RADIO_INPUT}
+                name="stay_choice"
+                checked={values.stay_auto}
+                onChange={() => set("stay_auto", true)}
+              />
+              {t("form.stayAuto")}
+            </label>
+            <label className={RADIO}>
+              <input
+                type="radio"
+                className={RADIO_INPUT}
+                name="stay_choice"
+                checked={!values.stay_auto}
+                onChange={() => set("stay_auto", false)}
+              />
+              {t("form.stayOwn")}
+            </label>
+          </div>
+          {values.stay_auto ? (
+            <p className={HELP}>{t("form.stayAutoHint")}</p>
+          ) : (
+            <div className={PAIR}>
+              <div className={FIELD}>
+                <input
+                  id="trip-stay_text"
+                  className={INPUT}
+                  aria-label={t("form.stayText")}
+                  placeholder={t("form.stayTextPlaceholder")}
+                  maxLength={200}
+                  value={values.stay_text}
+                  onChange={(event) => set("stay_text", event.target.value)}
+                  {...describe("stay_text")}
+                />
+                {errorFor("stay_text")}
+              </div>
+              <div className={FIELD}>
+                <input
+                  id="trip-stay_price"
+                  className={`${INPUT} tabular-nums`}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  aria-label={t("form.stayPrice")}
+                  placeholder={t("form.stayPrice")}
+                  value={grouped(values.stay_price)}
+                  onChange={(event) => set("stay_price", toDigits(event.target.value))}
+                  {...describe("stay_price")}
+                />
+                {errorFor("stay_price")}
+              </div>
+            </div>
+          )}
+        </fieldset>
+      )}
 
       <div className={FIELD}>
         <label className={LABEL} htmlFor="trip-notes">

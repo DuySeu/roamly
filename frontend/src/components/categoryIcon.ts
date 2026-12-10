@@ -3,6 +3,7 @@ import {
   Bus,
   Camera,
   Car,
+  Footprints,
   type LucideIcon,
   Motorbike,
   Plane,
@@ -21,6 +22,7 @@ const MODE_ICON: Record<TransportMode, LucideIcon> = {
   car: Car,
   motorbike: Motorbike,
   boat: Ship,
+  walk: Footprints,
 };
 
 const CATEGORY_ICON: Record<Exclude<Category, "transport">, LucideIcon> = {

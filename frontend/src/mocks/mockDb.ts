@@ -96,6 +96,8 @@ export const mockDb = {
       origin: "Hồ Chí Minh",
       language: "en" as const,
       notes: null,
+      transport: null,
+      stay: null,
       stage: null,
       failure_reason: null,
       plan: null,

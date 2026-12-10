@@ -215,26 +215,13 @@ def test_add_transport_option_with_choose_true_becomes_the_chosen_one():
     assert result.changed == [Change("choose_option", title="Bamboo SGN - DLI", leg="outbound")]
 
 
-def test_add_transport_option_with_choose_false_changes_nothing_else():
-    result = apply_edit(
-        PLAN,
-        edit(AddTransportOption(op="add_transport_option", option=flight(), choose=False)),
-        REQ,
-    )
-    assert option_of(result.plan, "tr_6").chosen is False
-    assert option_of(result.plan, "tr_1").chosen is True
-    assert result.plan.days == PLAN.days
-
-
-def test_add_transport_option_ignores_a_chosen_flag_from_the_model():
-    option = flight().model_copy(update={"chosen": True, "id": "tr_1"})
+def test_add_transport_option_ignores_a_chosen_flag_and_id_from_the_model():
+    option = flight().model_copy(update={"chosen": False, "id": "tr_1"})
     result = apply_edit(
         PLAN, edit(AddTransportOption(op="add_transport_option", option=option)), REQ
     )
-    assert (
-        option_of(result.plan, "tr_1").chosen is True
-        and option_of(result.plan, "tr_6").chosen is False
-    )
+    assert option_of(result.plan, "tr_6").chosen is True
+    assert not any(o.id == "tr_1" for o in result.plan.transport_options)
 
 
 def test_choosing_an_option_adds_the_linked_item_when_it_is_missing():
@@ -270,7 +257,7 @@ def test_set_accommodation_by_id_unchooses_the_other():
     assert result.changed == [Change("set_accommodation", title="Pine Hill Homestay")]
 
 
-def test_set_accommodation_with_a_new_stay_adds_and_chooses_it():
+def test_set_accommodation_with_a_new_stay_replaces_the_others_and_is_chosen():
     stay = Accommodation(
         name="Hotel Mới",
         check_in=date(2026, 12, 20),
@@ -280,11 +267,7 @@ def test_set_accommodation_with_a_new_stay_adds_and_chooses_it():
     result = apply_edit(
         PLAN, edit(SetAccommodation(op="set_accommodation", accommodation=stay)), REQ
     )
-    assert [(a.id, a.chosen) for a in result.plan.accommodation] == [
-        ("ac_1", False),
-        ("ac_2", False),
-        ("ac_3", True),
-    ]
+    assert [(a.id, a.chosen) for a in result.plan.accommodation] == [("ac_3", True)]
 
 
 def test_set_accommodation_needs_exactly_one_of_id_and_stay():
@@ -414,3 +397,75 @@ def test_plan_edit_parses_from_model_json_by_op_name():
     )
     assert [type(o).__name__ for o in parsed.ops] == ["RemoveItem", "ChooseTransportOption"]
     assert "oneOf" in str(PlanEdit.model_json_schema())
+
+
+def test_added_transport_option_replaces_its_leg():
+    result = apply_edit(
+        PLAN, edit(AddTransportOption(op="add_transport_option", option=flight())), REQ
+    )
+    outbound = [o for o in result.plan.transport_options if o.leg == "outbound"]
+    assert [(o.id, o.chosen) for o in outbound] == [("tr_6", True)]
+    assert [i.option_id for i in result.plan.days[0].items if i.option_id] == ["tr_6"]
+    assert option_of(result.plan, "tr_3").chosen is True
+
+
+def test_new_stay_replaces_the_old_one():
+    stay = Accommodation(
+        name="Hotel Mới",
+        check_in=date(2026, 12, 20),
+        check_out=date(2026, 12, 23),
+        price_per_night=Decimal(800000),
+    )
+    result = apply_edit(
+        PLAN, edit(SetAccommodation(op="set_accommodation", accommodation=stay)), REQ
+    )
+    assert [(a.name, a.chosen) for a in result.plan.accommodation] == [("Hotel Mới", True)]
+
+
+def test_update_item_of_a_transport_option_cannot_change_its_time_or_price():
+    for changes in (
+        ItemChanges(start_time="10:00"),
+        ItemChanges(price_per_person=Decimal(1)),
+        ItemChanges(transport_mode="bus"),
+    ):
+        with pytest.raises(EditRejected) as raised:
+            apply_edit(
+                PLAN, edit(UpdateItem(op="update_item", item_id="it_1", changes=changes)), REQ
+            )
+        assert "update_transport_option" in raised.value.errors[0]
+
+
+def test_update_item_of_a_transport_option_may_change_its_note():
+    changes = ItemChanges(note="gate B")
+    result = apply_edit(
+        PLAN, edit(UpdateItem(op="update_item", item_id="it_1", changes=changes)), REQ
+    )
+    assert item_of(result.plan, "it_1").note == "gate B"
+
+
+# The operation that changes one thing about an option and keeps the rest
+def retime(option_id: str, **changes: Any) -> dict[str, Any]:
+    return {"op": "update_transport_option", "option_id": option_id, "changes": changes}
+
+
+def test_changing_a_departure_time_keeps_the_rest_and_moves_the_linked_item():
+    before = next(o for o in PLAN.transport_options if o.leg == "outbound" and o.chosen)
+    plan = apply_edit(PLAN, edit(retime(before.id, depart_time="05:30")), REQ).plan
+    after = option_of(plan, before.id)
+    assert after.depart == f"{REQ.start_date.isoformat()}T05:30"
+    assert after.price_per_person == before.price_per_person
+    item = next(i for i in all_items(plan) if i.option_id == before.id)
+    assert item.start_time == "05:30"
+
+
+def test_changing_an_unchosen_option_does_not_choose_it():
+    other = next(o for o in PLAN.transport_options if o.leg == "outbound" and not o.chosen)
+    plan = apply_edit(PLAN, edit(retime(other.id, depart_time="09:00")), REQ).plan
+    assert option_of(plan, other.id).chosen is False
+    assert not any(i.option_id == other.id for i in all_items(plan))
+
+
+def test_a_local_option_has_no_departure_time():
+    local = next(o for o in PLAN.transport_options if o.leg == "local")
+    with pytest.raises(EditRejected):
+        apply_edit(PLAN, edit(retime(local.id, depart_time="09:00")), REQ)

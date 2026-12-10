@@ -177,3 +177,17 @@ def test_plan_rejects_more_than_six_tips_or_a_bad_length_tip(tips: list[str]):
     data = json.loads(dalat_plan().model_dump_json())
     with pytest.raises(ValidationError):
         Plan.model_validate({**data, "tips": tips})
+
+
+def test_old_plan_json_without_getting_there_loads():
+    item = PlanItem.model_validate({"title": "Chợ Đà Lạt", "category": "sightseeing"})
+    assert item.getting_there is None
+
+
+def test_long_getting_there_is_cut_and_blank_is_none():
+    base = {"title": "Walk", "category": "sightseeing"}
+    assert (
+        len(PlanItem.model_validate({**base, "getting_there": " " + "x" * 200}).getting_there or "")
+        == 120
+    )
+    assert PlanItem.model_validate({**base, "getting_there": "  "}).getting_there is None

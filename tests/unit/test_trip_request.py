@@ -9,6 +9,8 @@ import pytest
 from pydantic import ValidationError
 
 from domain.trip_request import (
+    LegChoice,
+    StayChoice,
     TripRequest,
     budget_total_vnd,
     clean_text,
@@ -123,3 +125,34 @@ def test_normalize_name_rejects_blank_and_over_50_chars():
         normalize_name("  ")
     with pytest.raises(ValueError):
         normalize_name("x" * 51)
+
+
+def test_transport_choice_reads_and_writes_return_key():
+    req = request(
+        transport={
+            "outbound": {"mode": "flight", "depart_time": "08:00", "price_per_person": "1500000"},
+            "return": {"mode": "train", "depart_time": None, "price_per_person": None},
+            "local_mode": "motorbike",
+        }
+    )
+    assert req.transport is not None
+    assert req.transport.return_.mode == "train"
+    assert req.model_dump(mode="json", by_alias=True)["transport"]["return"]["mode"] == "train"
+
+
+def test_walk_is_not_a_leg_mode():
+    with pytest.raises(ValidationError):
+        LegChoice(mode="walk")  # type: ignore[arg-type]
+
+
+def test_stay_text_is_cleaned_and_bounded():
+    assert StayChoice(text="  Mường Thanh, 60 Trần Phú ").text == "Mường Thanh, 60 Trần Phú"
+    with pytest.raises(ValidationError):
+        StayChoice(text="x" * 201)
+    with pytest.raises(ValidationError):
+        StayChoice(text="   ")
+
+
+def test_same_day_trip_rejects_a_stay():
+    req = request(end_date=FIELDS["start_date"], stay={"text": "Hotel A"})
+    assert "a same-day trip has no hotel" in validate_request(req, TODAY)

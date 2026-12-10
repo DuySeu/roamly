@@ -28,7 +28,9 @@ KEPT_CONTROLS = {"\n", "\t"}
 TravelStyle = Literal[
     "relax", "adventure", "culture", "food", "nature", "nightlife", "shopping", "luxury", "budget"
 ]
-TransportMode = Literal["flight", "train", "bus", "car", "motorbike", "boat"]
+LegMode = Literal["flight", "train", "bus", "car", "motorbike", "boat"]
+TransportMode = Literal[LegMode, "walk"]
+LocalMode = Literal["walk", "motorbike", "car", "bus"]
 Language = Literal["en", "vi"]
 BudgetScope = Literal["per_person", "total"]
 
@@ -80,6 +82,32 @@ class Destination(BaseModel):
     lon: float = Field(ge=-180, le=180)
 
 
+# One way of the trip as the visitor chose it; time and price are optional
+class LegChoice(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    mode: LegMode
+    depart_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    price_per_person: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
+
+
+# How the visitor gets there, back and around; the return leg is "return" in JSON
+class TransportChoice(BaseModel):
+    model_config = ConfigDict(frozen=True, populate_by_name=True)
+
+    outbound: LegChoice
+    return_: LegChoice = Field(alias="return")
+    local_mode: LocalMode
+
+
+# Where the visitor sleeps: free text and an optional price in VND
+class StayChoice(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    text: PlaceText
+    price_per_night: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
+
+
 # What the visitor asked for; cross-field rules live in validate_request
 class TripRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -95,6 +123,8 @@ class TripRequest(BaseModel):
     budget_scope: BudgetScope | None = None
     language: Language = "en"
     notes: str | None = None
+    transport: TransportChoice | None = None
+    stay: StayChoice | None = None
 
     # Blank notes are no notes
     @field_validator("notes")
