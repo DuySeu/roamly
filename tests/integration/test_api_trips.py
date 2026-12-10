@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import io
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -203,6 +204,46 @@ def test_create_trip_returns_202_and_queues_trip_and_job(client, db_conn):
     assert trip.destination_name == "Đà Lạt"
     job = jobs.active_job(db_conn, trip.id)
     assert job is not None and job.kind == "generate_plan"
+
+
+CHOICES: dict[str, Any] = {
+    "transport": {
+        "outbound": {"mode": "flight", "depart_time": "07:15", "price_per_person": "1200000"},
+        "return": {"mode": "bus"},
+        "local_mode": "motorbike",
+    },
+    "stay": {"text": "Near the lake", "price_per_night": "800000"},
+}
+
+
+def test_create_trip_with_choices_round_trips(client, db_conn):
+    user_id = claim(client)
+    trip_id = create_trip(client, user_id, **CHOICES)
+    data = client.get(f"/trips/{trip_id}").json()["data"]
+    assert data["transport"]["return"]["mode"] == "bus"
+    assert data["transport"]["outbound"]["depart_time"] == "07:15"
+    assert data["stay"]["text"] == "Near the lake"
+    assert Decimal(data["stay"]["price_per_night"]) == 800000
+    job = jobs.active_job(db_conn, UUID(trip_id))
+    assert job is not None
+
+
+def test_create_trip_without_choices_returns_nulls(client):
+    data = client.get(f"/trips/{create_trip(client, claim(client))}").json()["data"]
+    assert data["transport"] is None and data["stay"] is None
+
+
+def test_create_same_day_trip_with_stay_is_422(client):
+    user_id = claim(client)
+    day = (today_in_vietnam(datetime.now(UTC)) + timedelta(days=10)).isoformat()
+    body = trip_body(user_id, start_date=day, end_date=day, stay=CHOICES["stay"])
+    assert client.post("/trips", json=body).status_code == 422
+
+
+def test_stay_text_too_long_is_422(client):
+    user_id = claim(client)
+    body = trip_body(user_id, stay={"text": "x" * 201})
+    assert client.post("/trips", json=body).status_code == 422
 
 
 def test_create_trip_without_budget_stores_no_budget(client, db_conn):

@@ -109,6 +109,15 @@ def test_trip_rejects_unknown_style_and_empty_styles(db_conn):
         insert_trip(db_conn, user, travel_styles=[])
 
 
+def test_trip_transport_and_stay_must_be_objects(db_conn):
+    user = insert_user(db_conn, "a")
+    insert_trip(db_conn, user, transport=Jsonb({"local_mode": "walk"}), stay=Jsonb({"text": "x"}))
+    with pytest.raises(psycopg.errors.CheckViolation):
+        insert_trip(db_conn, user, transport=Jsonb([]))
+    with pytest.raises(psycopg.errors.CheckViolation):
+        insert_trip(db_conn, user, stay=Jsonb([]))
+
+
 def test_trip_budget_amount_and_scope_are_null_together(db_conn):
     user = insert_user(db_conn, "a")
     insert_trip(db_conn, user, budget_amount=None, budget_scope=None)

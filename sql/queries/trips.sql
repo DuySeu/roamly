@@ -2,12 +2,13 @@
 INSERT INTO trips (
     user_id, destination_name, destination_country, destination_lat,
     destination_lon, origin, start_date, end_date, travelers, travel_styles,
-    budget_amount, budget_scope, local_currency, language, notes, status
+    budget_amount, budget_scope, local_currency, language, notes, transport, stay, status
 ) VALUES (
     %(user_id)s, %(destination_name)s, %(destination_country)s,
     %(destination_lat)s, %(destination_lon)s, %(origin)s, %(start_date)s, %(end_date)s,
     %(travelers)s, %(travel_styles)s, %(budget_amount)s,
-    %(budget_scope)s, %(local_currency)s, %(language)s, %(notes)s, 'queued'
+    %(budget_scope)s, %(local_currency)s, %(language)s, %(notes)s,
+    %(transport)s, %(stay)s, 'queued'
 )
 RETURNING *;
 
@@ -71,6 +72,8 @@ UPDATE trips SET
     budget_amount = %(budget_amount)s,
     budget_scope = %(budget_scope)s,
     language = %(language)s,
-    notes = %(notes)s
+    notes = %(notes)s,
+    transport = %(transport)s,
+    stay = %(stay)s
 WHERE id = %(id)s AND plan_revision = %(base_revision)s
 RETURNING *;
