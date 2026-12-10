@@ -12,6 +12,7 @@ from core.exceptions import InvalidLLMOutput, LLMUnavailable
 from core.prompts import budget_cut_prompt, planner_prompt
 from domain.budget import over_budget_vnd, total_cost_vnd
 from domain.currency import Currencies
+from domain.fixed_choices import fixed_stay, fixed_transport_options
 from domain.plan import (
     MAX_TIP_CHARS,
     MAX_TIPS,
@@ -22,8 +23,8 @@ from domain.plan import (
     assign_ids,
     transport_item,
 )
-from domain.plan_rules import check_plan
-from domain.trip_request import TripRequest, budget_total_vnd
+from domain.plan_rules import RuleResult, check_plan
+from domain.trip_request import LegChoice, TripRequest, budget_total_vnd
 from models.model_router import CallContext, ModelRouter, call_json, compact_schema
 from planning.plan_editor import LANGUAGE_NAMES, compact_plan
 from research.research_service import ResearchBundle
@@ -74,6 +75,44 @@ def _data(text: str | None) -> str:
     return (text or "").replace("<", "(").replace(">", ")").strip()
 
 
+# A visitor's price for a line of <trip>
+def _price_text(price: Decimal | None) -> str:
+    return "price unknown" if price is None else f"{_vnd(price)} VND"
+
+
+# The transport line of <trip>: what the visitor fixed, or a free choice
+def _transport_line(request: TripRequest) -> str:
+    transport = request.transport
+    if transport is None:
+        return "transport: choose exactly one option per leg"
+
+    def leg(name: str, choice: LegChoice) -> str:
+        return (
+            f"{name} {choice.mode} departs {choice.depart_time or 'time unknown'}, "
+            f"{_price_text(choice.price_per_person)}"
+        )
+
+    return (
+        "transport: fixed by the visitor, do not write outbound or return options of your own "
+        "except one per leg carrying your price estimate; "
+        f"{leg('outbound', transport.outbound)}; {leg('return', transport.return_)}; "
+        f"getting around: {transport.local_mode}"
+    )
+
+
+# The stay line of <trip>: none on a same-day trip, the visitor's hotel, or a free choice
+def _stay_line(request: TripRequest) -> str:
+    if request.start_date == request.end_date:
+        return "stay: none, same-day trip"
+    if request.stay is None:
+        return "stay: choose one"
+    return (
+        f"stay: fixed by the visitor: {_data(request.stay.text)}, "
+        f"{_price_text(request.stay.price_per_night)} per night; "
+        "write one stay with your price estimate"
+    )
+
+
 # The user message: request, money rules, weather, numbered sources and the earlier plan
 def _prompt_content(request: TripRequest, research: ResearchBundle, previous: Plan | None) -> str:
     local = research.currencies.local
@@ -100,6 +139,7 @@ def _prompt_content(request: TripRequest, research: ResearchBundle, previous: Pl
             f"budget: {_vnd(budget)} VND for the whole group, "
             f"{request.budget_scope.replace('_', ' ')} amount {_vnd(request.budget_amount)} VND"
         )
+    trip += f"\n{_transport_line(request)}\n{_stay_line(request)}"
     if request.notes:
         trip += f"\nnotes from the visitor: {_data(request.notes)}"
     weather = "\n".join(
@@ -133,8 +173,16 @@ def _place(items: tuple[PlanItem, ...], item: PlanItem, first: bool) -> tuple[Pl
     return (*items, item)
 
 
-# The model's draft as a full plan: ids, currencies and weather set by code, linked transport items added
+# The model's draft as a full plan: ids, currencies and weather set by code, the visitor's fixed
+# transport and stay put over the model's, linked transport items added
 def _assemble(draft: DraftPlan, request: TripRequest, research: ResearchBundle) -> Plan:
+    options = draft.transport_options
+    if request.transport is not None:
+        options = fixed_transport_options(request, {o.leg: o for o in options})
+    stays = draft.accommodation
+    if request.stay is not None:
+        estimate = next((a for a in stays if a.chosen), stays[0] if stays else None)
+        stays = tuple(s for s in (fixed_stay(request, estimate),) if s is not None)
     days = tuple(
         day.model_copy(
             update={
@@ -150,10 +198,8 @@ def _assemble(draft: DraftPlan, request: TripRequest, research: ResearchBundle) 
         update={
             "currencies": research.currencies,
             "days": days,
-            "transport_options": tuple(
-                o.model_copy(update={"id": ""}) for o in draft.transport_options
-            ),
-            "accommodation": tuple(a.model_copy(update={"id": ""}) for a in draft.accommodation),
+            "transport_options": tuple(o.model_copy(update={"id": ""}) for o in options),
+            "accommodation": tuple(a.model_copy(update={"id": ""}) for a in stays),
             "checklist": tuple(c.model_copy(update={"id": ""}) for c in draft.checklist),
             "warnings": (),
             # Tips only stand on a tips search; without one the model's tips are its own memory
@@ -205,14 +251,20 @@ def generate_plan(
     )
     first_message = {"role": "user", "content": _prompt_content(request, research, previous)}
 
+    # The assembled draft checked as a new plan: one option per leg and one stay
+    def checked(draft: DraftPlan) -> RuleResult:
+        return check_plan(
+            _assemble(draft, request, research), request, known_ids, strict_counts=True
+        )
+
     # The rule errors of the assembled plan, so the model sees them as it would see the final plan
     def check(draft: DraftPlan) -> list[str]:
-        return check_plan(_assemble(draft, request, research), request, known_ids).errors
+        return checked(draft).errors
 
     result = call_json(
         router, "generate_plan", system, [first_message], DraftPlan, check, ctx, HIDDEN_FIELDS
     )
-    plan = check_plan(_assemble(result.value, request, research), request, known_ids).plan
+    plan = checked(result.value).plan
     model_id = result.model_id
 
     budget = budget_total_vnd(request)
@@ -243,7 +295,7 @@ def generate_plan(
                 if cut.value.tips
                 else cut.value.model_copy(update={"tips": result.value.tips})
             )
-            plan = check_plan(_assemble(draft, request, research), request, known_ids).plan
+            plan = checked(draft).plan
             model_id = cut.model_id
             over = over_budget_vnd(plan, request)
 

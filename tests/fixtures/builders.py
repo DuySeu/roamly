@@ -71,3 +71,13 @@ def dalat_plan() -> Plan:
 # The Bangkok plan: THB on the ground, flights in VND, rate 720.5
 def bangkok_plan() -> Plan:
     return load_plan("plan_abroad.json")
+
+
+# The plan with only its chosen transport options and stays, as a new plan holds them
+def chosen_only(plan: Plan) -> Plan:
+    return plan.model_copy(
+        update={
+            "transport_options": tuple(o for o in plan.transport_options if o.chosen),
+            "accommodation": tuple(a for a in plan.accommodation if a.chosen),
+        }
+    )

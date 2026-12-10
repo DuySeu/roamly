@@ -9,6 +9,7 @@ from tests.fixtures.builders import (
     DALAT_SOURCE_IDS,
     bangkok_plan,
     bangkok_request,
+    chosen_only,
     dalat_plan,
     dalat_request,
 )
@@ -101,18 +102,57 @@ def test_local_currency_is_allowed_abroad():
     assert check_plan(bangkok_plan(), bangkok_request(), BANGKOK_SOURCE_IDS).errors == []
 
 
-def test_one_outbound_option_is_an_error():
-    plan = with_options(PLAN, lambda opts: [o for o in opts if o.id != "tr_2"])
-    assert "transport: the outbound leg needs 2 to 3 options, found 1" in errors_of(plan)
+def test_default_check_accepts_old_three_option_plans():
+    assert len([o for o in PLAN.transport_options if o.leg == "outbound"]) == 2
+    assert len(PLAN.accommodation) == 2
+    assert errors_of(PLAN) == []
 
 
-def test_four_return_options_is_an_error():
-    extra = [
-        PLAN.transport_options[3].model_copy(update={"id": f"tr_{n}", "chosen": False})
-        for n in (8, 9)
-    ]
-    plan = with_options(PLAN, lambda opts: [*opts, *extra])
-    assert "transport: the return leg needs 2 to 3 options, found 4" in errors_of(plan)
+def test_strict_counts_accept_one_option_per_leg_and_one_stay():
+    assert check_plan(chosen_only(PLAN), REQ, DALAT_SOURCE_IDS, strict_counts=True).errors == []
+
+
+def test_strict_counts_reject_two_outbound_options():
+    errors = check_plan(PLAN, REQ, DALAT_SOURCE_IDS, strict_counts=True).errors
+    assert "transport: the outbound leg needs exactly 1 option, found 2" in errors
+    assert "transport: the return leg needs exactly 1 option, found 2" in errors
+    assert "accommodation: needs exactly 1 chosen stay, found 2" in errors
+
+
+def test_strict_counts_allow_at_most_one_local_option():
+    plan = chosen_only(PLAN)
+    local = next(o for o in plan.transport_options if o.leg == "local")
+    plan = with_options(plan, lambda opts: [*opts, local.model_copy(update={"id": "tr_9"})])
+    errors = check_plan(plan, REQ, DALAT_SOURCE_IDS, strict_counts=True).errors
+    assert errors == ["transport: the local leg has at most 1 option, found 2"]
+
+
+def test_strict_counts_need_one_stay():
+    plan = chosen_only(PLAN).model_copy(update={"accommodation": ()})
+    errors = check_plan(plan, REQ, DALAT_SOURCE_IDS, strict_counts=True).errors
+    assert errors == ["accommodation: needs exactly 1 chosen stay, found 0"]
+    assert errors_of(plan) == []
+
+
+def test_same_day_trip_allows_no_stay():
+    request = dalat_request(end_date="2026-12-20")
+    first = chosen_only(PLAN).days[0]
+    return_item = (
+        PLAN.days[-1].items[-1].model_copy(update={"start_time": "20:00", "end_time": None})
+    )
+    day = first.model_copy(update={"items": (*first.items, return_item)})
+    options = tuple(
+        o.model_copy(update={"depart": "2026-12-20T20:00"}) if o.leg == "return" else o
+        for o in chosen_only(PLAN).transport_options
+    )
+    plan = chosen_only(PLAN).model_copy(
+        update={"days": (day,), "transport_options": options, "accommodation": ()}
+    )
+    assert check_plan(plan, request, DALAT_SOURCE_IDS, strict_counts=True).errors == []
+    stay = PLAN.accommodation[0].model_copy(update={"check_out": request.end_date})
+    plan = plan.model_copy(update={"accommodation": (stay,)})
+    errors = check_plan(plan, request, DALAT_SOURCE_IDS, strict_counts=True).errors
+    assert errors == ["accommodation: a same-day trip has no stay, found 1"]
 
 
 def test_two_chosen_outbound_options_is_an_error():

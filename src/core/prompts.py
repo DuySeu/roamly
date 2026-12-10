@@ -316,9 +316,12 @@ Use the sources for facts such as names, places and prices. Prefer them over you
 - Write all text in {language}.
 - Prices are per person, except a stay, which is the price per room per night. The currency is VND or the local currency given in <currency>, whichever a source quoted; use no other.
 - A price from a source has price_basis "source" and source_id set to that source's id (a number from <sources>). Every other price has price_basis "estimate" and source_id null. Never invent a source_id.
-- Transport options: 2 to 3 for the "outbound" leg and 2 to 3 for the "return" leg, exactly one with chosen true in each. depart is "YYYY-MM-DDTHH:MM" or null. Add "local" options only when getting around the destination needs a choice.
+- Transport options: exactly 1 for the "outbound" leg and exactly 1 for the "return" leg, each with chosen true. depart is "YYYY-MM-DDTHH:MM" or null. At most 1 "local" option, with chosen true, for getting around the destination.
 - Do not add an itinerary item for the chosen outbound or return option. Code adds them to the first and last day. Plan the other items around their times.
-- Accommodation: 2 to 3 stays, exactly one with chosen true. The chosen stay covers the whole trip: check_in is the start date and check_out is the end date. rooms fits the group.
+- Accommodation: exactly 1 stay, with chosen true. It covers the whole trip: check_in is the start date and check_out is the end date. rooms fits the group. When <trip> says it is a same-day trip, write "accommodation": [].
+- When you choose the stay yourself, pick an area within easy reach of many of the sights in <sources>.
+- Prefer sights near the stay. Put the far sights together on one day.
+- Every item that is not category "transport" and does not happen at the stay: set transport_mode to how the visitor gets there from the previous place (the getting-around mode in <trip>, else your "local" option, unless walking is clearly better) and getting_there to a short hint under 120 characters, such as "Xe máy 10 phút từ khách sạn".
 - Checklist: 3 to 8 things to do or buy before leaving, such as visa, insurance, SIM card or booking tickets.
 - Tips: 3 to 6 short notes in "tips", each under 200 characters, about what to know on arrival in the month of the trip, such as safety, customs, common scams, opening hours, what to wear or weather surprises. Take them from sources with kind "tips"; use another source only when it says the same thing. Do not repeat the checklist. If no source has kind "tips", write "tips": [].
 - Keep the total cost of the chosen options, the stay, the items and the priced checklist within the budget in <trip>.
@@ -339,6 +342,7 @@ budget_cut_prompt = """
 Your plan costs {total} VND for {travelers} travelers. The budget is {budget} VND, so the plan is {over} VND over it.
 
 Write the whole plan again for the same <trip> and cut at least {over} VND. Choose cheaper options in this order: the chosen stay, the chosen transport, paid sights, meals. Keep every date, keep the transport and stay rules, and keep what the visitor asked for as much as the budget allows. Keep source_id and price_basis honest: a changed price is an estimate.
+Parts marked fixed by the visitor in <trip> cannot change; cut elsewhere.
 Return exactly one JSON object that validates against the schema, with no text before or after it and no code fence.
 """
 

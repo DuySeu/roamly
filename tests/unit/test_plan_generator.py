@@ -15,15 +15,22 @@ from domain.budget import total_cost_vnd
 from domain.currency import Currencies
 from domain.plan import Plan, Weather
 from models.model_router import CallBudget, CallContext, ModelRouter
-from planning.plan_generator import generate_plan
+from planning.plan_generator import _prompt_content, generate_plan
 from research.research_service import ResearchBundle
 from tests.fakes import FakeProvider, FakeSink
-from tests.fixtures.builders import bangkok_plan, bangkok_request, dalat_plan, dalat_request
+from tests.fixtures.builders import (
+    bangkok_plan,
+    bangkok_request,
+    chosen_only,
+    dalat_fixed_request,
+    dalat_plan,
+    dalat_request,
+)
 
 MODEL = ModelId.LING_3_2_FLASH
 CTX = CallContext()
 REQ = bangkok_request()
-FIXTURE = bangkok_plan()
+FIXTURE = chosen_only(bangkok_plan())
 RESEARCH_WEATHER = {
     REQ.start_date: Weather(
         summary="From research", temp_min_c=20, temp_max_c=30, precip_mm=0, basis="typical"
@@ -188,7 +195,7 @@ def test_first_plan_has_no_previous_plan_section():
 def test_domestic_trip_states_vnd_only_and_the_budget():
     request = dalat_request()
     research = ResearchBundle(Currencies(), {}, (source(1),), ())
-    plan = dalat_plan()
+    plan = chosen_only(dalat_plan())
     provider = FakeProvider([answer(plan=plan)])
     generate_plan(make_router(provider), request, research, None, CTX)
     content = provider.calls[0][0][0]["content"]
@@ -212,7 +219,7 @@ def test_plan_rule_errors_get_one_repair_round():
     provider = FakeProvider([json.dumps(broken), answer()])
     result = generate_plan(make_router(provider), REQ, bundle(), None, CTX)
     assert len(provider.calls) == 2
-    assert "the return leg needs 2 to 3 options" in provider.calls[1][0][-1]["content"]
+    assert "the return leg needs exactly 1 option, found 0" in provider.calls[1][0][-1]["content"]
     assert result.plan.days
 
 
@@ -292,3 +299,121 @@ def test_prompt_asks_for_tips_from_tips_sources():
     generate_plan(make_router(provider), REQ, bundle(), None, CTX)
     _, system = provider.calls[0]
     assert '"tips"' in system and 'kind "tips"' in system
+
+
+REQ_FIXED = dalat_fixed_request()
+DALAT_RESEARCH = ResearchBundle(Currencies(), {}, (source(1),), ())
+
+
+# The Da Lat answer with the model's own flight at 3,000,000 VND, 10:00, and its own hotel
+def dalat_answer(price_factor: Decimal = Decimal(1), hotel: str = "Khách sạn Mây Đà Lạt") -> str:
+    data = json.loads(answer(price_factor, chosen_only(dalat_plan())))
+    for o in data["transport_options"]:
+        if o["leg"] in ("outbound", "return"):
+            day = "2026-12-20" if o["leg"] == "outbound" else "2026-12-23"
+            o.update(mode="flight", depart=f"{day}T10:00", price_per_person=3000000)
+    data["accommodation"][0]["name"] = hotel
+    data["accommodation"][0]["price_per_night"] = float(1000000 * price_factor)
+    return json.dumps(data)
+
+
+def test_fixed_choices_override_the_model():
+    request = dalat_fixed_request(budget_amount=None, budget_scope=None)
+    provider = FakeProvider([dalat_answer()])
+    plan = generate_plan(make_router(provider), request, DALAT_RESEARCH, None, CTX).plan
+    assert len(provider.calls) == 1
+    outbound = [o for o in plan.transport_options if o.leg == "outbound"]
+    assert [(o.price_per_person, o.depart, o.price_basis, o.chosen) for o in outbound] == [
+        (Decimal(1500000), "2026-12-20T08:00", "visitor", True)
+    ]
+    assert [o.leg for o in plan.transport_options] == ["outbound", "return", "local"]
+    linked = [i for i in plan.days[0].items if i.category == "transport" and i.option_id]
+    assert [(i.option_id, i.start_time, i.price_per_person) for i in linked] == [
+        (outbound[0].id, "08:00", Decimal(1500000))
+    ]
+    assert [(a.name, a.price_per_night, a.chosen) for a in plan.accommodation] == [
+        ("Hotel A", Decimal(800000), True)
+    ]
+
+
+def test_budget_cut_keeps_fixed_choices():
+    provider = FakeProvider([dalat_answer(), dalat_answer(Decimal("0.5"), "Cheap hostel")])
+    result = generate_plan(make_router(provider), REQ_FIXED, DALAT_RESEARCH, None, CTX)
+    assert len(provider.calls) == 2
+    assert [(a.name, a.price_per_night) for a in result.plan.accommodation] == [
+        ("Hotel A", Decimal(800000))
+    ]
+    outbound = next(o for o in result.plan.transport_options if o.leg == "outbound")
+    assert outbound.price_per_person == Decimal(1500000)
+
+
+def test_fixed_price_without_visitor_price_uses_model_estimate():
+    leg = {"mode": "flight", "depart_time": None, "price_per_person": None}
+    request = dalat_fixed_request(
+        budget_amount=None,
+        budget_scope=None,
+        transport={"outbound": leg, "return": leg, "local_mode": "motorbike"},
+        stay={"text": "Hotel A", "price_per_night": None},
+    )
+    provider = FakeProvider([dalat_answer()])
+    plan = generate_plan(make_router(provider), request, DALAT_RESEARCH, None, CTX).plan
+    outbound = next(o for o in plan.transport_options if o.leg == "outbound")
+    assert (outbound.price_per_person, outbound.price_basis, outbound.depart) == (
+        Decimal(3000000),
+        "estimate",
+        None,
+    )
+    stay = plan.accommodation[0]
+    assert (stay.name, stay.price_per_night, stay.price_basis) == (
+        "Hotel A",
+        Decimal(1000000),
+        "estimate",
+    )
+
+
+def test_visitor_vnd_price_abroad_is_counted():
+    leg = {"mode": "flight", "depart_time": "07:30", "price_per_person": "4000000"}
+    request = bangkok_request(
+        budget_amount=None,
+        budget_scope=None,
+        transport={"outbound": leg, "return": leg, "local_mode": "bus"},
+    )
+    provider = FakeProvider([answer()])
+    result = generate_plan(make_router(provider), request, bundle(), None, CTX)
+    assert len(provider.calls) == 1
+    flights = [i for d in result.plan.days for i in d.items if i.option_id]
+    assert [(i.price_per_person, i.price_currency) for i in flights] == [
+        (Decimal(4000000), "VND"),
+        (Decimal(4000000), "VND"),
+    ]
+    without = result.plan.model_copy(
+        update={
+            "days": tuple(
+                d.model_copy(update={"items": tuple(i for i in d.items if not i.option_id)})
+                for d in result.plan.days
+            )
+        }
+    )
+    extra = result.total_cost_vnd - total_cost_vnd(without, request.travelers)
+    assert extra == 2 * 4000000 * request.travelers
+
+
+def test_prompt_marks_fixed_parts():
+    content = _prompt_content(REQ_FIXED, DALAT_RESEARCH, None)
+    assert "transport: fixed by the visitor" in content
+    assert "outbound flight departs 08:00, 1,500,000 VND" in content
+    assert "getting around: motorbike" in content
+    assert "stay: fixed by the visitor: Hotel A, 800,000 VND per night" in content
+    free = _prompt_content(dalat_request(), DALAT_RESEARCH, None)
+    assert "transport: choose exactly one option per leg" in free
+    assert "stay: choose one" in free
+    same_day = _prompt_content(dalat_request(end_date="2026-12-20"), DALAT_RESEARCH, None)
+    assert "stay: none, same-day trip" in same_day
+
+
+def test_prompt_states_one_option_per_leg_and_sights_near_the_stay():
+    provider = FakeProvider([answer()])
+    generate_plan(make_router(provider), REQ, bundle(), None, CTX)
+    _, system = provider.calls[0]
+    assert "2 to 3" not in system
+    assert "getting_there" in system

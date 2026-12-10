@@ -26,6 +26,7 @@ from tests.fixtures.builders import (
     DALAT_FIELDS,
     FIXTURES_DIR,
     bangkok_plan,
+    chosen_only,
     dalat_plan,
 )
 from tests.integration.test_api_foundation import ENV, make_app
@@ -423,7 +424,7 @@ def test_create_trip_returns_202_and_trip_becomes_ready_after_job(db_pool, db_co
 
     job = jobs.lease_next(db_conn, "w1", 600)
     assert job is not None
-    run_generate_plan(job, make_rig(db_pool, [answer(plan=bangkok_plan())]).deps)
+    run_generate_plan(job, make_rig(db_pool, [answer(plan=chosen_only(bangkok_plan()))]).deps)
 
     trip = client.get(f"/trips/{trip_id}").json()["data"]
     assert (trip["status"], trip["plan_revision"], trip["failure_reason"]) == ("ready", 1, None)
