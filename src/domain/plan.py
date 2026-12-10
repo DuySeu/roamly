@@ -19,6 +19,7 @@ ItemStatus = Literal["planned", "booked", "paid"]
 WeatherBasis = Literal["forecast", "typical"]
 Leg = Literal["outbound", "return", "local"]
 IdPrefix = Literal["it", "tr", "ac", "ck"]
+MAX_GETTING_THERE_CHARS = 120
 
 # Names of the six template categories, in the order the Summary sheet lists them
 CATEGORY_LABELS_VI: Mapping[Category, str] = {
@@ -79,14 +80,14 @@ class PlanItem(_Frozen):
     status: ItemStatus = "planned"
     note: str | None = None
     option_id: str | None = None
-    getting_there: str | None = Field(default=None, max_length=120)
+    getting_there: str | None = Field(default=None, max_length=MAX_GETTING_THERE_CHARS)
 
     # A longer hint from the model is cut, not rejected; a blank one is none
     @field_validator("getting_there", mode="before")
     @classmethod
     def _cut_getting_there(cls, value: object) -> object:
         if isinstance(value, str):
-            return value.strip()[:120] or None
+            return value.strip()[:MAX_GETTING_THERE_CHARS] or None
         return value
 
 

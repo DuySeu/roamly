@@ -286,7 +286,7 @@ Output 200, `data` là `TripOut`:
 - `local_currency`: mã tiền tệ địa phương khi đi nước ngoài, `null` khi đi trong nước.
 - `failure_reason`: lý do lỗi khi `status = failed`.
 - `plan_revision`: tăng mỗi lần plan bị ghi đè; gửi lại giá trị này ở `POST /chat` để tránh ghi đè lên plan mới hơn.
-- `plan`: `null` khi chưa xong. Cấu trúc theo `Plan` trong `src/domain/plan.py:148`: `title`, `summary`, `currencies`, `days` (mỗi ngày có `date`, `theme`, `weather`, `items`), `transport_options`, `accommodation`, `checklist`, `warnings`, `tips` (mảng chuỗi, tối đa 6, có thể rỗng: lưu ý về điểm đến do planner viết từ lượt research `tips`; plan tạo trước khi có trường này trả `[]`).
+- `plan`: `null` khi chưa xong. Cấu trúc theo `Plan` trong `src/domain/plan.py:163`: `title`, `summary`, `currencies`, `days` (mỗi ngày có `date`, `theme`, `weather`, `items`), `transport_options`, `accommodation`, `checklist`, `warnings`, `tips` (mảng chuỗi, tối đa 6, có thể rỗng: lưu ý về điểm đến do planner viết từ lượt research `tips`; plan tạo trước khi có trường này trả `[]`).
 
 Lỗi: 404 khi không có trip.
 
