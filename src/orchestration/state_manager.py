@@ -165,6 +165,8 @@ def trip_request_of(row: TripRow) -> TripRequest:
             "budget_scope": row.budget_scope,
             "language": row.language,
             "notes": row.notes,
+            "transport": row.transport,
+            "stay": row.stay,
         }
     )
 

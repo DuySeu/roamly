@@ -169,6 +169,8 @@ def _request_dict(trip: trips.TripRow) -> dict[str, object]:
         "budget_scope": trip.budget_scope,
         "language": trip.language,
         "notes": trip.notes,
+        "transport": trip.transport,
+        "stay": trip.stay,
     }
 
 

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from core.exceptions import Conflict, EditRejected, InvalidLLMOutput
 from db.repositories import jobs, trips
 from domain.budget import over_budget_vnd, total_cost_vnd
+from domain.fixed_choices import choices_from_plan
 from domain.plan import PlanWarning
 from domain.plan_edit import apply_edit
 from domain.plan_rules import check_plan
@@ -88,7 +89,7 @@ def run(
             yield from token_events(text)
             return
         with deps.pool.connection() as conn:
-            jobs.enqueue(conn, trip.id, request=new_request.model_dump(mode="json"))
+            jobs.enqueue(conn, trip.id, request=new_request.model_dump(mode="json", by_alias=True))
         yield from token_events(f"{explanation}\n\n{localized(message, REPLAN_STARTED)}")
         return
 
@@ -109,6 +110,12 @@ def run(
             ),
         )
     new_plan = checked.plan.model_copy(update={"warnings": warnings})
+
+    # The visitor's fixed transport and stay follow the plan's chosen options
+    new_request = choices_from_plan(new_plan, request)
+    changed_request = (
+        new_request.model_dump(mode="json", by_alias=True) if new_request != request else None
+    )
     with deps.pool.connection() as conn:
         saved = trips.save_plan(
             conn,
@@ -118,6 +125,7 @@ def run(
             total_cost_vnd(new_plan, request.travelers),
             over > 0,
             trip.model_id,
+            request=changed_request,
         )
     yield ChatEvent("plan", {"plan_revision": saved.plan_revision})
     changed = "\n".join(f"- {line}" for line in result.changed)

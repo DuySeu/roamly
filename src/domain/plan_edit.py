@@ -41,6 +41,19 @@ class EditRejected(Exception):
         self.errors = list(errors)
 
 
+# Fields of a transport item that its option owns; changing them needs a new option
+LINKED_ITEM_FIELDS = frozenset(
+    {
+        "start_time",
+        "end_time",
+        "price_per_person",
+        "price_currency",
+        "price_basis",
+        "transport_mode",
+    }
+)
+
+
 # Item fields an edit may change: null means unchanged, and text is cleared with ""
 class ItemChanges(_Frozen):
     start_time: TimeOfDay | None = None
@@ -112,6 +125,24 @@ class ChooseTransportOption(_Frozen):
     option_id: str
 
 
+# Option fields an edit may change: null means unchanged; a departure's date comes from the leg
+class OptionChanges(_Frozen):
+    depart_time: TimeOfDay | None = None
+    mode: TransportMode | None = None
+    summary: str | None = Field(default=None, min_length=1)
+    duration_minutes: int | None = Field(default=None, ge=0)
+    price_per_person: Money | None = None
+    price_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    price_basis: PriceBasis | None = None
+
+
+class UpdateTransportOption(_Frozen):
+    op: Literal["update_transport_option"]
+    option_id: str
+    changes: OptionChanges
+
+
+# Replace the options of the option's leg with this one; choose is kept for old answers and ignored
 class AddTransportOption(_Frozen):
     op: Literal["add_transport_option"]
     option: TransportOption
@@ -141,6 +172,7 @@ EditOp = Annotated[
     | MoveItem
     | SetAccommodation
     | ChooseTransportOption
+    | UpdateTransportOption
     | AddTransportOption
     | ReplaceDay
     | UpdateChecklist
@@ -207,6 +239,13 @@ def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, str]:
             day, pos = _find_item(plan, op.item_id, op.op)
             old = plan.days[day].items[pos]
             fields = op.changes.model_dump(exclude_none=True)
+            if old.option_id and not LINKED_ITEM_FIELDS.isdisjoint(fields):
+                raise EditRejected(
+                    [
+                        f"update_item: {old.id} stands for transport option {old.option_id}, "
+                        "use update_transport_option to change it"
+                    ]
+                )
             new = PlanItem.model_validate({**old.model_dump(), **fields})
             return _swap_item(plan, day, pos, new), f"Updated {new.id} {new.title}"
 
@@ -241,12 +280,19 @@ def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, str]:
         case ChooseTransportOption():
             return _choose_option(plan, op.option_id, request, op.op)
 
+        case UpdateTransportOption():
+            return _update_option(plan, op, request)
+
         case AddTransportOption():
             option = op.option.model_copy(update={"id": next_id(plan, "tr"), "chosen": False})
             plan = plan.model_copy(update={"transport_options": (*plan.transport_options, option)})
-            if op.choose:
-                return _choose_option(plan, option.id, request, op.op)
-            return plan, f"Added {option.id} {option.summary} ({option.leg})"
+            # Choosing first swaps the leg's linked item; then the leg's other options go
+            plan, _ = _choose_option(plan, option.id, request, op.op)
+            kept = tuple(
+                o for o in plan.transport_options if o.leg != option.leg or o.id == option.id
+            )
+            plan = plan.model_copy(update={"transport_options": kept})
+            return plan, f"Replaced {option.leg} transport with {option.id} {option.summary}"
 
         case ReplaceDay():
             return _replace_day(plan, op, request)
@@ -327,7 +373,7 @@ def _keep_known_ids[E: (PlanItem, ChecklistItem)](
     return tuple(kept)
 
 
-# Choose a listed stay or add a new one; only one stays chosen
+# Choose a listed stay, or replace all stays with a new one; only one stays chosen
 def _set_accommodation(plan: Plan, op: SetAccommodation, request: TripRequest) -> tuple[Plan, str]:
     stays = plan.accommodation
     if op.accommodation_id is not None:
@@ -342,10 +388,30 @@ def _set_accommodation(plan: Plan, op: SetAccommodation, request: TripRequest) -
         if new.check_in < request.start_date or new.check_out > request.end_date:
             raise EditRejected(["set_accommodation: the stay must lie inside the trip dates"])
         chosen_id = next_id(plan, "ac")
-        stays = (*stays, new.model_copy(update={"id": chosen_id}))
+        stays = (new.model_copy(update={"id": chosen_id}),)
     stays = tuple(a.model_copy(update={"chosen": a.id == chosen_id}) for a in stays)
     name = next(a.name for a in stays if a.id == chosen_id)
     return plan.model_copy(update={"accommodation": stays}), f"Set accommodation {chosen_id} {name}"
+
+
+# Change fields of one option; a chosen one also rewrites the itinerary item that stands for it
+def _update_option(plan: Plan, op: UpdateTransportOption, request: TripRequest) -> tuple[Plan, str]:
+    old = next((o for o in plan.transport_options if o.id == op.option_id), None)
+    if old is None:
+        raise EditRejected([f"{op.op}: unknown transport option id {op.option_id}"])
+    fields = op.changes.model_dump(exclude_none=True)
+    time = fields.pop("depart_time", None)
+    if time is not None:
+        if old.leg == "local":
+            raise EditRejected([f"{op.op}: a local option has no departure time"])
+        day = request.start_date if old.leg == "outbound" else request.end_date
+        fields["depart"] = f"{day.isoformat()}T{time}"
+    new = TransportOption.model_validate({**old.model_dump(), **fields})
+    options = tuple(new if o.id == new.id else o for o in plan.transport_options)
+    plan = plan.model_copy(update={"transport_options": options})
+    if new.chosen:
+        plan, _ = _choose_option(plan, new.id, request, op.op)
+    return plan, f"Updated {new.id} {new.summary}"
 
 
 # Choose an option and swap the itinerary item that stands for the leg's chosen option

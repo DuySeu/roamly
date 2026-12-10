@@ -182,7 +182,7 @@ Trạng thái trip (`status`): `queued`, `researching`, `planning`, `ready`, `fa
 
 Tạo trip và job tạo plan trong cùng một transaction. API trả về ngay; worker sẽ lấy job và viết plan, client poll `GET /trips/{id}` để xem tiến độ. Code: `src/api/routes/trips.py:23`.
 
-Payload (`CreateTripBody` = `TripRequest` + `user_id` + `message_id` tùy chọn, `src/domain/trip_request.py:83`):
+Payload (`CreateTripBody` = `TripRequest` + `user_id` + `message_id` tùy chọn, `src/domain/trip_request.py:111`):
 
 ```json
 {
@@ -201,7 +201,13 @@ Payload (`CreateTripBody` = `TripRequest` + `user_id` + `message_id` tùy chọn
   "budget_amount": 8000000,
   "budget_scope": "total",
   "language": "vi",
-  "notes": "Không ăn cay"
+  "notes": "Không ăn cay",
+  "transport": {
+    "outbound": { "mode": "flight", "depart_time": "07:15", "price_per_person": 1200000 },
+    "return": { "mode": "bus" },
+    "local_mode": "motorbike"
+  },
+  "stay": { "text": "Gần hồ Xuân Hương", "price_per_night": 800000 }
 }
 ```
 
@@ -219,6 +225,8 @@ Payload (`CreateTripBody` = `TripRequest` + `user_id` + `message_id` tùy chọn
 | `budget_scope` | không | `per_person` hoặc `total`; có khi và chỉ khi có `budget_amount` |
 | `language` | không | `en` (mặc định) hoặc `vi` |
 | `notes` | không | Tối đa 2000 ký tự; chuỗi rỗng thành `null` |
+| `transport` | không | `null` hoặc bỏ trống: AI tự chọn. Gồm `outbound` và `return` (mỗi chuyến: `mode` trong `flight`, `train`, `bus`, `car`, `motorbike`, `boat`; `depart_time` `HH:MM` không bắt buộc; `price_per_person` không bắt buộc, lớn hơn 0, VND) và `local_mode` trong `walk`, `motorbike`, `car`, `bus`. Chuyến về dùng khóa `return` trong JSON |
+| `stay` | không | `null` hoặc bỏ trống: AI tự chọn. Gồm `text` (1 đến 200 ký tự, khách sạn hoặc khu vực mong muốn) và `price_per_night` không bắt buộc (lớn hơn 0, VND). Trip một ngày (`start_date` bằng `end_date`) không có `stay`, trả 422 |
 
 Không gửi tiền tệ địa phương; server tự suy ra từ `country_code`.
 
@@ -259,6 +267,12 @@ Output 200, `data` là `TripOut`:
   "local_currency": null,
   "language": "vi",
   "notes": "Không ăn cay",
+  "transport": {
+    "outbound": { "mode": "flight", "depart_time": "07:15", "price_per_person": "1200000.00" },
+    "return": { "mode": "bus", "depart_time": null, "price_per_person": null },
+    "local_mode": "motorbike"
+  },
+  "stay": { "text": "Gần hồ Xuân Hương", "price_per_night": "800000.00" },
   "stage": null,
   "failure_reason": null,
   "plan_revision": 1,
@@ -268,10 +282,11 @@ Output 200, `data` là `TripOut`:
 
 - `id` đến `updated_at` là phần `TripSummary`, cũng là phần tử của `GET /users/{user_id}/trips`.
 - `total_cost_vnd`, `over_budget`: `null` khi chưa có plan.
+- `transport`, `stay`: lựa chọn khách đã gửi, `null` khi khách để AI chọn.
 - `local_currency`: mã tiền tệ địa phương khi đi nước ngoài, `null` khi đi trong nước.
 - `failure_reason`: lý do lỗi khi `status = failed`.
 - `plan_revision`: tăng mỗi lần plan bị ghi đè; gửi lại giá trị này ở `POST /chat` để tránh ghi đè lên plan mới hơn.
-- `plan`: `null` khi chưa xong. Cấu trúc theo `Plan` trong `src/domain/plan.py:148`: `title`, `summary`, `currencies`, `days` (mỗi ngày có `date`, `theme`, `weather`, `items`), `transport_options`, `accommodation`, `checklist`, `warnings`, `tips` (mảng chuỗi, tối đa 6, có thể rỗng: lưu ý về điểm đến do planner viết từ lượt research `tips`; plan tạo trước khi có trường này trả `[]`).
+- `plan`: `null` khi chưa xong. Cấu trúc theo `Plan` trong `src/domain/plan.py:163`: `title`, `summary`, `currencies`, `days` (mỗi ngày có `date`, `theme`, `weather`, `items`), `transport_options`, `accommodation`, `checklist`, `warnings`, `tips` (mảng chuỗi, tối đa 6, có thể rỗng: lưu ý về điểm đến do planner viết từ lượt research `tips`; plan tạo trước khi có trường này trả `[]`).
 
 Lỗi: 404 khi không có trip.
 

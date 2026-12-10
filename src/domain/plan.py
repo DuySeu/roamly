@@ -8,17 +8,18 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
 from domain.currency import Currencies
 from domain.trip_request import TransportMode
 
 Category = Literal["transport", "accommodation", "food", "shopping", "service", "sightseeing"]
-PriceBasis = Literal["source", "estimate"]
+PriceBasis = Literal["source", "estimate", "visitor"]
 ItemStatus = Literal["planned", "booked", "paid"]
 WeatherBasis = Literal["forecast", "typical"]
 Leg = Literal["outbound", "return", "local"]
 IdPrefix = Literal["it", "tr", "ac", "ck"]
+MAX_GETTING_THERE_CHARS = 120
 
 # Names of the six template categories, in the order the Summary sheet lists them
 CATEGORY_LABELS_VI: Mapping[Category, str] = {
@@ -79,6 +80,15 @@ class PlanItem(_Frozen):
     status: ItemStatus = "planned"
     note: str | None = None
     option_id: str | None = None
+    getting_there: str | None = Field(default=None, max_length=MAX_GETTING_THERE_CHARS)
+
+    # A longer hint from the model is cut, not rejected; a blank one is none
+    @field_validator("getting_there", mode="before")
+    @classmethod
+    def _cut_getting_there(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()[:MAX_GETTING_THERE_CHARS] or None
+        return value
 
 
 # One date of the trip with its items in time order

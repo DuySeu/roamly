@@ -15,6 +15,7 @@ from openpyxl.worksheet.worksheet import Worksheet  # type: ignore[import-untype
 
 from domain.budget import cost_lines, total_cost_vnd
 from domain.currency import HOME_CURRENCY, to_vnd
+from domain.fixed_choices import MODE_LABELS
 from domain.plan import CATEGORY_LABELS_VI, ChecklistItem, Plan, PlanItem
 from domain.trip_request import Language, TripRequest, budget_total_vnd
 
@@ -30,17 +31,6 @@ STATUS_TEXT: Mapping[Language, Mapping[str, str]] = {
 }
 ESTIMATE_TEXT: Mapping[Language, str] = {"en": "(estimate)", "vi": "(ước tính)"}
 PER_PERSON_TEXT: Mapping[Language, str] = {"en": " per person", "vi": "/người"}
-MODE_TEXT: Mapping[Language, Mapping[str, str]] = {
-    "en": {m: m.capitalize() for m in ("flight", "train", "bus", "car", "motorbike", "boat")},
-    "vi": {
-        "flight": "Máy bay",
-        "train": "Tàu hỏa",
-        "bus": "Xe khách",
-        "car": "Ô tô",
-        "motorbike": "Xe máy",
-        "boat": "Tàu thuyền",
-    },
-}
 VI_STYLES = {
     "relax": "Nghỉ dưỡng",
     "adventure": "Phiêu lưu",
@@ -91,9 +81,10 @@ def _amount_text(value: Decimal) -> str:
     return f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
-# The note column: the item's note, the price when it is not in column E, the estimate marker
+# The note column: how to get there, the item's note, the price when it is not in column E,
+# the estimate marker
 def _note_text(item: PlanItem, in_column_e: bool, language: Language) -> str | None:
-    parts = [item.note] if item.note else []
+    parts = [part for part in (item.getting_there, item.note) if part]
     priced = item.price_per_person > 0
     if priced and not in_column_e:
         amount = _amount_text(item.price_per_person)
@@ -122,7 +113,7 @@ def _fill_itinerary(ws: Worksheet, plan: Plan, language: Language, currency: str
             )
         ws[f"C{row}"] = f"{item.title} ({item.location})" if item.location else item.title
         if item.transport_mode:
-            ws[f"D{row}"] = MODE_TEXT[language][item.transport_mode]
+            ws[f"D{row}"] = MODE_LABELS[language][item.transport_mode]
         in_column_e = item.category == "transport" and item.price_currency == currency
         if in_column_e:
             ws[f"E{row}"] = _num(item.price_per_person)

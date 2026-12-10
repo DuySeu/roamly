@@ -144,6 +144,22 @@ def test_save_plan_with_request_writes_new_request_columns(db_conn, trip):
     assert (saved.travelers, saved.end_date.isoformat(), saved.notes) == (4, "2026-12-25", "vegan")
 
 
+def test_save_plan_with_request_overwrites_choices(db_conn, user):
+    transport = {
+        "outbound": {"mode": "flight", "depart_time": "08:30", "price_per_person": "1500000"},
+        "return": {"mode": "bus"},
+        "local_mode": "motorbike",
+    }
+    stay = {"text": "Near the old quarter", "price_per_night": "900000"}
+    made = create_trip(db_conn, user.id, {**REQUEST, "transport": transport, "stay": stay}, "THB")
+    assert made.transport == transport and made.stay == stay
+    new_request = {**REQUEST, "transport": transport, "stay": None}
+    saved = save_plan(db_conn, made.id, 0, PLAN, Decimal("1"), False, "m", request=new_request)
+    assert saved.stay is None and saved.transport == transport
+    cleared = save_plan(db_conn, made.id, 1, PLAN, Decimal("1"), False, "m", request=REQUEST)
+    assert cleared.transport is None
+
+
 def test_enqueue_second_active_job_raises_conflict(db_conn, trip):
     job = enqueue(db_conn, trip.id, request=REQUEST)
     assert job.request == REQUEST and active_job(db_conn, trip.id) == job

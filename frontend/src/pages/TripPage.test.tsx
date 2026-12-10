@@ -195,7 +195,7 @@ describe("TripPage chat", () => {
 
   it("trip_without_plan_shows_no_tabs_and_a_disabled_chat", async () => {
     const trip = queuedTrip();
-    const { user } = renderApp(`/trips/${trip.id}?tab=stay`);
+    const { user } = renderApp(`/trips/${trip.id}?tab=transport`);
     await screen.findByText("Making your plan");
     expect(screen.queryByRole("tablist")).toBeNull();
     await openTripChat(user);
@@ -276,9 +276,9 @@ describe("TripPage chat", () => {
     await user.click(within(panel()).getByRole("button", { name: "Close" }));
     expect(screen.getByRole("button", { name: "Ask about this plan" })).toHaveFocus();
     await waitFor(() => {
-      const outbound = screen.getByRole("region", { name: "Getting there" });
-      const flight = within(outbound).getByText("Vietjet SGN to DLI").closest("li") as HTMLElement;
-      expect(within(flight).getByText("Chosen")).toBeInTheDocument();
+      const outbound = screen.getByRole("region", { name: /^Getting there/ });
+      expect(within(outbound).getByText("Vietjet SGN to DLI")).toBeInTheDocument();
+      expect(within(outbound).queryByText(/sleeper bus/)).toBeNull();
     });
   });
 
@@ -293,8 +293,8 @@ describe("TripPage chat", () => {
   });
 
   it("tab_follows_the_url", async () => {
-    const { user } = renderApp(`/trips/${DOMESTIC_TRIP_ID}?tab=stay`);
-    expect(await screen.findByRole("tab", { name: "Stay" })).toHaveAttribute("aria-selected", "true");
+    const { user } = renderApp(`/trips/${DOMESTIC_TRIP_ID}?tab=transport`);
+    expect(await screen.findByRole("tab", { name: "Transport & stay" })).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByRole("tab", { name: "Checklist" }));
     expect(screen.getByRole("tabpanel", { name: "Checklist" })).toBeInTheDocument();
   });

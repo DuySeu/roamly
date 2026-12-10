@@ -21,8 +21,14 @@ class RuleResult:
     errors: list[str]
 
 
-# Check a plan against the request and the research set; unknown sources are cleaned, not errors
-def check_plan(plan: Plan, request: TripRequest, known_source_ids: AbstractSet[int]) -> RuleResult:
+# Check a plan against the request and the research set; unknown sources are cleaned, not errors.
+# strict_counts holds a new plan to one option per leg and one stay; a chat edit may add more.
+def check_plan(
+    plan: Plan,
+    request: TripRequest,
+    known_source_ids: AbstractSet[int],
+    strict_counts: bool = False,
+) -> RuleResult:
     errors: list[str] = []
 
     # A source the research does not hold is dropped and its price becomes an estimate
@@ -47,6 +53,8 @@ def check_plan(plan: Plan, request: TripRequest, known_source_ids: AbstractSet[i
     errors += _check_transport(plan, request)
     errors += _check_accommodation(plan)
     errors += _check_sources(plan)
+    if strict_counts:
+        errors += _check_counts(plan, request)
     return RuleResult(plan, errors)
 
 
@@ -93,7 +101,7 @@ def _check_currencies(plan: Plan) -> list[str]:
     ]
 
 
-# Two or three options per leg with one chosen, in the requested modes, linked to items
+# One chosen option per leg, linked to an item on the first or last day
 def _check_transport(plan: Plan, request: TripRequest) -> list[str]:
     errors: list[str] = []
     by_date = {day.date: day for day in plan.days}
@@ -101,8 +109,6 @@ def _check_transport(plan: Plan, request: TripRequest) -> list[str]:
     for leg, date_, where in legs:
         options = [o for o in plan.transport_options if o.leg == leg]
         chosen = [o for o in options if o.chosen]
-        if not 2 <= len(options) <= 3:
-            errors.append(f"transport: the {leg} leg needs 2 to 3 options, found {len(options)}")
         if len(chosen) != 1:
             errors.append(f"transport: the {leg} leg needs 1 chosen option, found {len(chosen)}")
         day = by_date.get(date_)
@@ -121,6 +127,35 @@ def _check_transport(plan: Plan, request: TripRequest) -> list[str]:
 def _check_accommodation(plan: Plan) -> list[str]:
     chosen = sum(1 for a in plan.accommodation if a.chosen)
     return [f"accommodation: at most 1 chosen, found {chosen}"] if chosen > 1 else []
+
+
+# A new plan: exactly one option per outbound and return leg, at most one local, one stay unless
+# the trip starts and ends on the same day
+def _check_counts(plan: Plan, request: TripRequest) -> list[str]:
+    errors: list[str] = []
+    count = {
+        leg: sum(1 for o in plan.transport_options if o.leg == leg)
+        for leg in ("outbound", "return", "local")
+    }
+    errors += [
+        f"transport: the {leg} leg needs exactly 1 option, found {count[leg]}"
+        for leg in ("outbound", "return")
+        if count[leg] != 1
+    ]
+    if count["local"] > 1:
+        errors.append(f"transport: the local leg has at most 1 option, found {count['local']}")
+    if request.start_date == request.end_date:
+        if plan.accommodation:
+            errors.append(
+                f"accommodation: a same-day trip has no stay, found {len(plan.accommodation)}"
+            )
+    else:
+        stays = len(plan.accommodation)
+        # One stay that is not chosen counts as none
+        found = sum(1 for a in plan.accommodation if a.chosen) if stays == 1 else stays
+        if found != 1:
+            errors.append(f"accommodation: needs exactly 1 chosen stay, found {found}")
+    return errors
 
 
 # A price marked as from a source must name the source

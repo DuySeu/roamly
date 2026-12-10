@@ -42,6 +42,17 @@ def dalat_request(**overrides: Any) -> TripRequest:
     return TripRequest.model_validate({**DALAT_FIELDS, **overrides})
 
 
+# The Da Lat request from Hà Nội with the visitor's flights, motorbike and hotel chosen
+def dalat_fixed_request(**overrides: Any) -> TripRequest:
+    leg = {"mode": "flight", "depart_time": "08:00", "price_per_person": "1500000"}
+    fields = {
+        "origin": "Hà Nội",
+        "transport": {"outbound": leg, "return": leg, "local_mode": "motorbike"},
+        "stay": {"text": "Hotel A", "price_per_night": "800000"},
+    }
+    return dalat_request(**{**fields, **overrides})
+
+
 # The Bangkok request (5 days, 4 nights, 2 travelers, THB); overrides replace form fields
 def bangkok_request(**overrides: Any) -> TripRequest:
     return TripRequest.model_validate({**BANGKOK_FIELDS, **overrides})
@@ -60,3 +71,13 @@ def dalat_plan() -> Plan:
 # The Bangkok plan: THB on the ground, flights in VND, rate 720.5
 def bangkok_plan() -> Plan:
     return load_plan("plan_abroad.json")
+
+
+# The plan with only its chosen transport options and stays, as a new plan holds them
+def chosen_only(plan: Plan) -> Plan:
+    return plan.model_copy(
+        update={
+            "transport_options": tuple(o for o in plan.transport_options if o.chosen),
+            "accommodation": tuple(a for a in plan.accommodation if a.chosen),
+        }
+    )

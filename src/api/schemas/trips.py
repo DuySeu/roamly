@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from db.repositories.trips import TripRow
 from domain.plan import Plan
-from domain.trip_request import Destination, TripRequest
+from domain.trip_request import Destination, StayChoice, TransportChoice, TripRequest
 
 
 # Body of POST /trips: the trip request plus who it is for; the local currency is never sent.
@@ -50,10 +50,17 @@ class TripOut(TripSummary):
     local_currency: str | None
     language: str
     notes: str | None
+    transport: TransportChoice | None
+    stay: StayChoice | None
     stage: str | None
     failure_reason: str | None
     plan_revision: int
     plan: dict[str, Any] | None
+
+
+# A stored choice object as its model; None when the visitor made no choice
+def _choice[T: BaseModel](model: type[T], value: dict[str, Any] | None) -> T | None:
+    return None if value is None else model.model_validate(value)
 
 
 # The place a trip row holds
@@ -93,6 +100,8 @@ def trip_out(row: TripRow, stage: str | None) -> TripOut:
         local_currency=row.local_currency,
         language=row.language,
         notes=row.notes,
+        transport=_choice(TransportChoice, row.transport),
+        stay=_choice(StayChoice, row.stay),
         stage=stage,
         failure_reason=row.failure_reason,
         plan_revision=row.plan_revision,
@@ -115,5 +124,7 @@ def trip_request(row: TripRow) -> TripRequest:
             "budget_scope": row.budget_scope,
             "language": row.language,
             "notes": row.notes,
+            "transport": row.transport,
+            "stay": row.stay,
         }
     )

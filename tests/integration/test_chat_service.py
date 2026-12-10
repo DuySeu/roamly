@@ -347,6 +347,43 @@ def test_edit_overwrites_plan_before_any_token(db_pool, db_conn, conversation, r
     assert "Cafe by the lake" in titles and saved.model_id == "m"
 
 
+NEW_STAY = edit_answer(
+    {
+        "op": "set_accommodation",
+        "accommodation": {
+            "name": "Ana Mandara",
+            "check_in": "2026-12-20",
+            "check_out": "2026-12-23",
+            "price_per_night": 900000,
+        },
+    }
+)
+
+
+def test_edit_of_fixed_hotel_updates_trip_stay(db_pool, db_conn, user, conversation):
+    fields = {**DALAT_FIELDS, "stay": {"text": "Hotel A"}}
+    trip = create_trip(db_conn, user.id, fields, None)
+    trip = save_plan(
+        db_conn, trip.id, 0, dalat_plan().model_dump(mode="json"), Decimal("1000000"), False, "m"
+    )
+    rig = Rig(db_pool, [route("edit_plan"), NEW_STAY])
+    rig.say(conversation.id, "Stay at Ana Mandara", trip, trip.plan_revision)
+
+    saved = get_trip(db_conn, trip.id)
+    assert saved.plan_revision == trip.plan_revision + 1
+    assert saved.stay is not None and saved.stay["text"] == "Ana Mandara"
+    assert saved.transport is None
+
+
+def test_edit_on_ai_trip_leaves_choices_null(db_pool, db_conn, conversation, ready_trip):
+    rig = Rig(db_pool, [route("edit_plan"), NEW_STAY])
+    rig.say(conversation.id, "Stay at Ana Mandara", ready_trip, ready_trip.plan_revision)
+
+    saved = get_trip(db_conn, ready_trip.id)
+    assert saved.plan_revision == ready_trip.plan_revision + 1
+    assert saved.stay is None and saved.transport is None
+
+
 def test_edit_that_cannot_be_repaired_is_a_polite_reply_and_saves_no_plan(
     db_pool, db_conn, conversation, ready_trip
 ):

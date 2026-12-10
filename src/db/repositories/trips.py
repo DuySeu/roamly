@@ -38,6 +38,8 @@ class TripRow:
     local_currency: str | None
     language: str
     notes: str | None
+    transport: dict[str, Any] | None
+    stay: dict[str, Any] | None
     status: str
     failure_reason: str | None
     plan: dict[str, Any] | None
@@ -167,7 +169,14 @@ def _request_params(request: Mapping[str, Any]) -> dict[str, Any]:
         "budget_scope": request.get("budget_scope"),
         "language": request.get("language", "en"),
         "notes": request.get("notes"),
+        "transport": _jsonb_or_none(request.get("transport")),
+        "stay": _jsonb_or_none(request.get("stay")),
     }
+
+
+# A JSON object wrapped for psycopg; None stays None
+def _jsonb_or_none(value: Mapping[str, Any] | None) -> Jsonb | None:
+    return None if value is None else Jsonb(value)
 
 
 # A JSON amount as a Decimal; None stays None

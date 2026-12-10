@@ -53,6 +53,38 @@ describe("NewTripPage", () => {
     expect(mockDb.trips.at(-1)).toMatchObject({ budget_amount: null, budget_scope: null });
   });
 
+  it("choosing_an_own_hotel_shows_the_hotel_input", async () => {
+    const { user } = renderApp("/trips/new");
+    expect(screen.queryByLabelText("Hotel name or address")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "I have a hotel" }));
+    expect(screen.getByLabelText("Hotel name or address")).toBeInTheDocument();
+    expect(screen.getByLabelText("Price per night (VND)")).toBeInTheDocument();
+  });
+
+  it("choosing_own_transport_shows_the_leg_fields", async () => {
+    const { user } = renderApp("/trips/new");
+    expect(screen.queryByLabelText("Outbound mode")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "I have a plan" }));
+    expect(screen.getByLabelText("Outbound mode")).toBeInTheDocument();
+    expect(screen.getByLabelText("Outbound departure time")).toBeInTheDocument();
+    expect(screen.getByLabelText("Outbound price per person (VND)")).toBeInTheDocument();
+    expect(screen.getByText("VND per person, optional")).toBeInTheDocument();
+    expect(screen.getByText("Departure time, optional")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Return mode")).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "Same as outbound" }));
+    expect(screen.getByLabelText("Return mode")).toBeInTheDocument();
+    expect(screen.getByLabelText("Getting around")).toBeInTheDocument();
+  });
+
+  it("the_hotel_section_is_gone_when_both_dates_are_equal", async () => {
+    const { user } = renderApp("/trips/new");
+    expect(screen.getByRole("radio", { name: "I have a hotel" })).toBeInTheDocument();
+    const start = addDays(todayInVietnam(), 7);
+    await user.type(screen.getByLabelText("Start date"), start);
+    await user.type(screen.getByLabelText("End date"), start);
+    expect(screen.queryByRole("radio", { name: "I have a hotel" })).toBeNull();
+  });
+
   it("typing_after_picking_clears_the_destination", async () => {
     const { user } = renderApp("/trips/new");
     await pickPlace(user, "da la", /Đà Lạt/);
@@ -96,7 +128,6 @@ describe("NewTripPage", () => {
     await user.hover(screen.getByText("Food"));
     expect(screen.queryByText(/to see what it adds to the plan/)).toBeNull();
     expect(screen.getByText("Food:").closest("p")).toHaveTextContent("Food: Street food, markets, local specialties and well-known restaurants.");
-    expect(screen.queryByRole("group", { name: "Transport" })).toBeNull();
     expect(screen.queryByLabelText("Group")).toBeNull();
   });
 

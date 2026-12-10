@@ -45,7 +45,7 @@ export function PlanView({ trip, tab, onTabChange, actions }: Props) {
     : Number(trip.budget_amount) * (trip.budget_scope === "per_person" ? trip.travelers : 1);
   const overBy = Number(trip.total_cost_vnd ?? 0) - budgetTotal;
   const weather = tripWeather(plan.days);
-  const stays = plan.accommodation.toSorted((a, b) => Number(b.chosen) - Number(a.chosen));
+  const stays = plan.accommodation.filter((stay) => stay.chosen);
 
   return (
     <article className="flex min-w-0 flex-col gap-6">
@@ -198,6 +198,7 @@ export function PlanView({ trip, tab, onTabChange, actions }: Props) {
                     .toSorted((a, b) => (a.start_time ?? "").localeCompare(b.start_time ?? ""))
                     .map((item) => {
                       const Icon = categoryIcon(item.category, item.transport_mode);
+                      const WayIcon = categoryIcon("transport", item.transport_mode);
                       return (
                         <li key={item.id} className="grid min-h-14 grid-cols-[20px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 py-3 sm:grid-cols-[112px_20px_minmax(0,1fr)_auto] sm:gap-y-0">
                           <span className="col-span-full font-mono text-sm whitespace-nowrap text-muted-foreground sm:col-span-1 sm:pt-0.5">
@@ -215,6 +216,12 @@ export function PlanView({ trip, tab, onTabChange, actions }: Props) {
                               )}
                             </p>
                             {item.location && <p className={MUTED_SMALL}>{item.location}</p>}
+                            {item.getting_there && (
+                              <p className={`${MUTED_SMALL} flex items-center gap-1`}>
+                                {item.transport_mode && <WayIcon size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />}
+                                {item.getting_there}
+                              </p>
+                            )}
                             {item.note && <p className="text-sm">{item.note}</p>}
                           </div>
                           <div className="col-start-2 flex flex-col items-start sm:col-start-auto sm:items-end sm:text-right [&>span]:max-sm:items-start">
@@ -224,6 +231,7 @@ export function PlanView({ trip, tab, onTabChange, actions }: Props) {
                               basis={item.price_basis}
                               sourceUrl={null}
                               currencies={currencies}
+                              estimateStyle="symbol"
                             />
                           </div>
                         </li>
@@ -235,66 +243,77 @@ export function PlanView({ trip, tab, onTabChange, actions }: Props) {
           </ol>
         )}
 
-        {tab === "transport" && plan.transport_options.length === 0 && <p className={EMPTY}>{t("plan.transportEmpty")}</p>}
-        {tab === "transport" && plan.transport_options.length > 0 && <TransportOptions options={plan.transport_options} currencies={currencies} />}
-
-        {tab === "stay" && stays.length === 0 && <p className={EMPTY}>{t("plan.stayEmpty")}</p>}
-        {tab === "stay" && stays.length > 0 && (
-          <ul className={LIST}>
-            {stays.map((stay) => (
-              <li key={stay.id} className={ROW}>
-                <div className={BODY}>
-                  <p className={ITEM_TITLE}>
-                    {stay.name}
-                    {stay.chosen && <span className={BADGE.primary}>{t("badge.chosen")}</span>}
-                  </p>
-                  <p className={`${MUTED_SMALL} tabular-nums`}>
-                    {stay.area}, {t("plan.nights", { nights: tripDays(stay.check_in, stay.check_out) - 1, rooms: stay.rooms })}
-                  </p>
-                </div>
-                <div className={PRICE_COL}>
-                  <Price
-                    amount={String(stay.price_per_night)}
-                    currency={stay.price_currency}
-                    basis={stay.price_basis}
-                    sourceUrl={null}
-                    currencies={currencies}
-                  />
-                  <span className={MUTED_SMALL}>{t("plan.perNight")}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
+        {tab === "transport" && (
+          <div className="flex flex-col gap-6">
+            {plan.transport_options.length === 0 ? (
+              <p className={EMPTY}>{t("plan.transportEmpty")}</p>
+            ) : (
+              <TransportOptions options={plan.transport_options} currencies={currencies} />
+            )}
+            <section className="flex flex-col gap-3" aria-labelledby="plan-stay">
+              <h3 id="plan-stay" className={TITLE.card}>
+                {t("plan.stay")}
+              </h3>
+              {stays.length === 0 ? (
+                <p className={EMPTY}>{t("plan.stayEmpty")}</p>
+              ) : (
+                <ul className={LIST}>
+                  {stays.map((stay) => (
+                    <li key={stay.id} className={ROW}>
+                      <div className={BODY}>
+                        <p className={`${MUTED_SMALL} tabular-nums`}>
+                          {formatDay(stay.check_in, lang)} → {formatDay(stay.check_out, lang)}
+                        </p>
+                        <p className={ITEM_TITLE}>{stay.name}</p>
+                        <p className={`${MUTED_SMALL} tabular-nums`}>
+                          {[stay.area, t("plan.nights", { nights: tripDays(stay.check_in, stay.check_out) - 1, rooms: stay.rooms })].filter(Boolean).join(" · ")}
+                        </p>
+                      </div>
+                      <div className={PRICE_COL}>
+                        <Price
+                          amount={String(stay.price_per_night)}
+                          currency={stay.price_currency}
+                          basis={stay.price_basis}
+                          sourceUrl={null}
+                          currencies={currencies}
+                          estimateStyle="symbol"
+                        />
+                        <span className={MUTED_SMALL}>{t("plan.perNight")}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
         )}
 
         {tab === "checklist" && plan.checklist.length === 0 && <p className={EMPTY}>{t("plan.checklistEmpty")}</p>}
         {tab === "checklist" && plan.checklist.length > 0 && (
-          <>
-            <p className={MUTED_SMALL}>{t("plan.checklistHint")}</p>
-            <ul className={LIST}>
-              {plan.checklist.map((entry) => (
-                <li key={entry.id} className={ROW}>
-                  {entry.done ? (
-                    <CircleCheck size={20} strokeWidth={1.75} className="text-primary" aria-label={t("plan.done")} />
-                  ) : (
-                    <Circle size={20} strokeWidth={1.75} className="text-muted-foreground" aria-label={t("plan.todo")} />
-                  )}
-                  <p className={BODY}>{entry.label}</p>
-                  {entry.price_per_person > 0 && (
-                    <div className={`${PRICE_COL} max-sm:pl-8`}>
-                      <Price
-                        amount={String(entry.price_per_person)}
-                        currency={entry.price_currency}
-                        basis="estimate"
-                        sourceUrl={null}
-                        currencies={currencies}
-                      />
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </>
+          <ul className={LIST}>
+            {plan.checklist.map((entry) => (
+              <li key={entry.id} className={ROW}>
+                {entry.done ? (
+                  <CircleCheck size={20} strokeWidth={1.75} className="text-primary" aria-label={t("plan.done")} />
+                ) : (
+                  <Circle size={20} strokeWidth={1.75} className="text-muted-foreground" aria-label={t("plan.todo")} />
+                )}
+                <p className={BODY}>{entry.label}</p>
+                {entry.price_per_person > 0 && (
+                  <div className={`${PRICE_COL} max-sm:pl-8`}>
+                    <Price
+                      amount={String(entry.price_per_person)}
+                      currency={entry.price_currency}
+                      basis="estimate"
+                      sourceUrl={null}
+                      currencies={currencies}
+                      estimateStyle="symbol"
+                    />
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
     </article>
