@@ -35,6 +35,12 @@ describe("PlanView", () => {
     expect(times).toEqual(["06:30 - 13:00", "14:00 - 15:00", "18:00 - 19:30"]);
   });
 
+  it("shows how to get to an item", () => {
+    renderPlan(seeded(DOMESTIC_TRIP_ID));
+    expect(screen.getByText("10 min walk from the resort")).toBeInTheDocument();
+    expect(screen.getByText("Jeep pickup from the hotel, 40 min")).toBeInTheDocument();
+  });
+
   it("typical_weather_day_shows_typical_badge", () => {
     renderPlan(seeded(DOMESTIC_TRIP_ID));
     const badges = screen.getAllByText("Typical");

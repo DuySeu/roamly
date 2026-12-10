@@ -113,6 +113,7 @@ export interface PlanItem {
   status: ItemStatus;
   note: string | null;
   option_id: string | null;
+  getting_there: string | null;
 }
 
 export interface PlanDay {

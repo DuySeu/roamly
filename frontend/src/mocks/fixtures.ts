@@ -168,7 +168,7 @@ type Row = [
   number,
   string,
   PriceBasis,
-  { mode?: TransportMode; sourceId?: number; status?: ItemStatus; note?: string; optionId?: string }?,
+  { mode?: TransportMode; sourceId?: number; status?: ItemStatus; note?: string; optionId?: string; gettingThere?: string }?,
 ];
 
 interface Recipe {
@@ -183,11 +183,11 @@ const DALAT: Recipe = {
   arrival: [
     ["06:30", "13:00", "Sleeper bus Sài Gòn to Đà Lạt", "Miền Đông bus station", "transport", 300000, "VND", "source", { mode: "bus", sourceId: 1, status: "booked", optionId: "tr_1" }],
     ["14:00", "15:00", "Check in at Dalat Wonder Resort", "Tuyền Lâm lake", "accommodation", 0, "VND", "estimate"],
-    ["18:00", "19:30", "Dinner at the night market", "Chợ đêm Đà Lạt", "food", 150000, "VND", "estimate", { note: "It drops to 14 °C after dark; bring a jacket." }],
+    ["18:00", "19:30", "Dinner at the night market", "Chợ đêm Đà Lạt", "food", 150000, "VND", "estimate", { mode: "walk", gettingThere: "10 min walk from the resort", note: "It drops to 14 °C after dark; bring a jacket." }],
   ],
   middle: [
     [
-      ["08:00", "11:00", "Langbiang mountain by jeep", "Lạc Dương", "sightseeing", 150000, "VND", "source", { sourceId: 3 }],
+      ["08:00", "11:00", "Langbiang mountain by jeep", "Lạc Dương", "sightseeing", 150000, "VND", "source", { sourceId: 3, mode: "car", gettingThere: "Jeep pickup from the hotel, 40 min" }],
       ["12:00", "13:00", "Lunch: bánh căn at Nhà Chung", "Nhà Chung street", "food", 60000, "VND", "estimate"],
       ["15:00", "17:30", "Coffee at a hillside farm", "Cầu Đất", "food", 80000, "VND", "estimate"],
     ],
@@ -213,7 +213,7 @@ const BANGKOK: Recipe = {
   ],
   middle: [
     [
-      ["08:30", "11:30", "Grand Palace and Wat Phra Kaew", "Phra Nakhon", "sightseeing", 500, "THB", "source", { sourceId: 5 }],
+      ["08:30", "11:30", "Grand Palace and Wat Phra Kaew", "Phra Nakhon", "sightseeing", 500, "THB", "source", { sourceId: 5, mode: "train", gettingThere: "BTS then river boat, about 45 min" }],
       ["12:00", "13:00", "Lunch: boat noodles", "Victory Monument", "food", 120, "THB", "estimate"],
       ["17:00", "18:30", "Thai massage", "Sukhumvit Soi 11", "service", 350, "THB", "source", { sourceId: 6 }],
     ],
@@ -270,9 +270,7 @@ export function planAbroad(start: string, days: number): Plan {
     days: layOut(start, days, BANGKOK),
     transport_options: [
       { id: "tr_11", leg: "outbound", mode: "flight", summary: "Vietjet SGN to BKK", depart: `${start}T07:00`, duration_minutes: 90, price_per_person: 2400000, price_currency: "VND", price_basis: "source", source_id: 4, pros: "Fast, morning arrival", cons: "Checked bags cost extra", chosen: true },
-      { id: "tr_12", leg: "outbound", mode: "bus", summary: "Overland bus through Phnom Penh", depart: `${addDays(start, -1)}T06:00`, duration_minutes: 1500, price_per_person: 1100000, price_currency: "VND", price_basis: "estimate", source_id: null, pros: "Half the price", cons: "A full day and two border crossings", chosen: false },
       { id: "tr_13", leg: "return", mode: "flight", summary: "Vietjet BKK to SGN", depart: `${last}T15:00`, duration_minutes: 90, price_per_person: 2300000, price_currency: "VND", price_basis: "source", source_id: 4, pros: "Afternoon departure", cons: "Rush hour on the way to the airport", chosen: true },
-      { id: "tr_14", leg: "return", mode: "bus", summary: "Overland bus through Phnom Penh", depart: `${last}T06:00`, duration_minutes: 1500, price_per_person: 1100000, price_currency: "VND", price_basis: "estimate", source_id: null, pros: "Cheaper", cons: "Very long", chosen: false },
       { id: "tr_15", leg: "local", mode: "train", summary: "BTS Skytrain day passes", depart: null, duration_minutes: null, price_per_person: 150, price_currency: "THB", price_basis: "estimate", source_id: null, pros: "Beats the traffic", cons: "Does not reach the old town", chosen: true },
     ],
     accommodation: [
@@ -329,6 +327,7 @@ function layOut(start: string, days: number, recipe: Recipe): PlanDay[] {
         status: extra.status ?? "planned",
         note: extra.note ?? null,
         option_id: extra.optionId ?? null,
+        getting_there: extra.gettingThere ?? null,
       })),
     };
   });

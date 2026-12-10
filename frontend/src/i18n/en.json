@@ -47,6 +47,7 @@
   "badge.estimate": "Estimate",
   "badge.typical": "Typical",
   "badge.chosen": "Chosen",
+  "badge.visitorPrice": "Your price",
   "itemStatus.planned": "Planned",
   "itemStatus.booked": "Booked",
   "itemStatus.paid": "Paid",

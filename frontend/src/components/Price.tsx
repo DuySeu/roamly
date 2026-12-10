@@ -14,7 +14,7 @@ interface Props {
   currencies: Plan["currencies"];
 }
 
-// A price with its basis: a source link when the plan has one, else the Estimate badge; never an invented link
+// A price with its basis: a source link when the plan has one, the Your price badge for the visitor's own figure, else the Estimate badge; never an invented link
 export function Price({ amount, currency, basis, sourceUrl, currencies }: Props) {
   const t = useT();
   const { lang } = useLanguage();
@@ -34,7 +34,7 @@ export function Price({ amount, currency, basis, sourceUrl, currencies }: Props)
       ) : (
         <span className="inline-flex items-center gap-2">
           <span className="font-medium">{text}</span>
-          <span className={BADGE.warning}>{t("badge.estimate")}</span>
+          <span className={basis === "visitor" ? BADGE.secondary : BADGE.warning}>{t(basis === "visitor" ? "badge.visitorPrice" : "badge.estimate")}</span>
         </span>
       )}
       {isLocal && <span className="text-sm text-muted-foreground">≈ {formatMoney(toVnd(amount, rate), "VND", lang)}</span>}

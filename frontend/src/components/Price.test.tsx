@@ -14,6 +14,12 @@ describe("Price", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
+  it("visitor price shows its badge", () => {
+    renderWithProviders(<Price amount="150000" currency="VND" basis="visitor" sourceUrl={null} currencies={DOMESTIC} />);
+    expect(screen.getByText("Your price")).toBeInTheDocument();
+    expect(screen.queryByText("Estimate")).toBeNull();
+  });
+
   it("source_price_without_url_falls_back_to_estimate_badge", () => {
     renderWithProviders(<Price amount="150000" currency="VND" basis="source" sourceUrl={null} currencies={DOMESTIC} />);
     expect(screen.getByText("Estimate")).toBeInTheDocument();
