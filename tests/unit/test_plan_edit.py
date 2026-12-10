@@ -201,38 +201,26 @@ def test_choosing_an_unknown_option_is_rejected():
         )
 
 
-def test_add_transport_option_with_choose_true_becomes_the_chosen_one():
-    result = apply_edit(
-        PLAN, edit(AddTransportOption(op="add_transport_option", option=flight(), choose=True)), REQ
-    )
-    assert option_of(result.plan, "tr_6").chosen is True
-    assert option_of(result.plan, "tr_1").chosen is False
-    linked = [i for i in all_items(result.plan) if i.option_id]
-    assert sorted(i.option_id or "" for i in linked) == ["tr_3", "tr_6"]
-    assert result.plan.days[0].items[0].start_time == "09:00"
-    assert result.plan.days[0].items[0].id == "it_1"
+def test_add_transport_option_chooses_it_whatever_the_choose_flag():
+    for choose in (True, False):
+        result = apply_edit(
+            PLAN,
+            edit(AddTransportOption(op="add_transport_option", option=flight(), choose=choose)),
+            REQ,
+        )
+        assert option_of(result.plan, "tr_6").chosen is True
+        linked = [i for i in all_items(result.plan) if i.option_id]
+        assert sorted(i.option_id or "" for i in linked) == ["tr_3", "tr_6"]
+        assert result.plan.days[0].items[0].id == "it_1"
 
 
-def test_add_transport_option_with_choose_false_changes_nothing_else():
-    result = apply_edit(
-        PLAN,
-        edit(AddTransportOption(op="add_transport_option", option=flight(), choose=False)),
-        REQ,
-    )
-    assert option_of(result.plan, "tr_6").chosen is False
-    assert option_of(result.plan, "tr_1").chosen is True
-    assert result.plan.days == PLAN.days
-
-
-def test_add_transport_option_ignores_a_chosen_flag_from_the_model():
-    option = flight().model_copy(update={"chosen": True, "id": "tr_1"})
+def test_add_transport_option_ignores_a_chosen_flag_and_id_from_the_model():
+    option = flight().model_copy(update={"chosen": False, "id": "tr_1"})
     result = apply_edit(
         PLAN, edit(AddTransportOption(op="add_transport_option", option=option)), REQ
     )
-    assert (
-        option_of(result.plan, "tr_1").chosen is True
-        and option_of(result.plan, "tr_6").chosen is False
-    )
+    assert option_of(result.plan, "tr_6").chosen is True
+    assert not any(o.id == "tr_1" for o in result.plan.transport_options)
 
 
 def test_choosing_an_option_adds_the_linked_item_when_it_is_missing():
@@ -268,7 +256,7 @@ def test_set_accommodation_by_id_unchooses_the_other():
     assert result.changed == ["Set accommodation ac_2 Pine Hill Homestay"]
 
 
-def test_set_accommodation_with_a_new_stay_adds_and_chooses_it():
+def test_set_accommodation_with_a_new_stay_replaces_the_others_and_is_chosen():
     stay = Accommodation(
         name="Hotel Mới",
         check_in=date(2026, 12, 20),
@@ -278,11 +266,7 @@ def test_set_accommodation_with_a_new_stay_adds_and_chooses_it():
     result = apply_edit(
         PLAN, edit(SetAccommodation(op="set_accommodation", accommodation=stay)), REQ
     )
-    assert [(a.id, a.chosen) for a in result.plan.accommodation] == [
-        ("ac_1", False),
-        ("ac_2", False),
-        ("ac_3", True),
-    ]
+    assert [(a.id, a.chosen) for a in result.plan.accommodation] == [("ac_3", True)]
 
 
 def test_set_accommodation_needs_exactly_one_of_id_and_stay():
@@ -412,3 +396,26 @@ def test_plan_edit_parses_from_model_json_by_op_name():
     )
     assert [type(o).__name__ for o in parsed.ops] == ["RemoveItem", "ChooseTransportOption"]
     assert "oneOf" in str(PlanEdit.model_json_schema())
+
+
+def test_added_transport_option_replaces_its_leg():
+    result = apply_edit(
+        PLAN, edit(AddTransportOption(op="add_transport_option", option=flight())), REQ
+    )
+    outbound = [o for o in result.plan.transport_options if o.leg == "outbound"]
+    assert [(o.id, o.chosen) for o in outbound] == [("tr_6", True)]
+    assert [i.option_id for i in result.plan.days[0].items if i.option_id] == ["tr_6"]
+    assert option_of(result.plan, "tr_3").chosen is True
+
+
+def test_new_stay_replaces_the_old_one():
+    stay = Accommodation(
+        name="Hotel Mới",
+        check_in=date(2026, 12, 20),
+        check_out=date(2026, 12, 23),
+        price_per_night=Decimal(800000),
+    )
+    result = apply_edit(
+        PLAN, edit(SetAccommodation(op="set_accommodation", accommodation=stay)), REQ
+    )
+    assert [(a.name, a.chosen) for a in result.plan.accommodation] == [("Hotel Mới", True)]

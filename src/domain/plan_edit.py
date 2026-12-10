@@ -112,6 +112,7 @@ class ChooseTransportOption(_Frozen):
     option_id: str
 
 
+# Replace the options of the option's leg with this one; choose is kept for old answers and ignored
 class AddTransportOption(_Frozen):
     op: Literal["add_transport_option"]
     option: TransportOption
@@ -244,9 +245,13 @@ def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, str]:
         case AddTransportOption():
             option = op.option.model_copy(update={"id": next_id(plan, "tr"), "chosen": False})
             plan = plan.model_copy(update={"transport_options": (*plan.transport_options, option)})
-            if op.choose:
-                return _choose_option(plan, option.id, request, op.op)
-            return plan, f"Added {option.id} {option.summary} ({option.leg})"
+            # Choosing first swaps the leg's linked item; then the leg's other options go
+            plan, _ = _choose_option(plan, option.id, request, op.op)
+            kept = tuple(
+                o for o in plan.transport_options if o.leg != option.leg or o.id == option.id
+            )
+            plan = plan.model_copy(update={"transport_options": kept})
+            return plan, f"Replaced {option.leg} transport with {option.id} {option.summary}"
 
         case ReplaceDay():
             return _replace_day(plan, op, request)
@@ -327,7 +332,7 @@ def _keep_known_ids[E: (PlanItem, ChecklistItem)](
     return tuple(kept)
 
 
-# Choose a listed stay or add a new one; only one stays chosen
+# Choose a listed stay, or replace all stays with a new one; only one stays chosen
 def _set_accommodation(plan: Plan, op: SetAccommodation, request: TripRequest) -> tuple[Plan, str]:
     stays = plan.accommodation
     if op.accommodation_id is not None:
@@ -342,7 +347,7 @@ def _set_accommodation(plan: Plan, op: SetAccommodation, request: TripRequest) -
         if new.check_in < request.start_date or new.check_out > request.end_date:
             raise EditRejected(["set_accommodation: the stay must lie inside the trip dates"])
         chosen_id = next_id(plan, "ac")
-        stays = (*stays, new.model_copy(update={"id": chosen_id}))
+        stays = (new.model_copy(update={"id": chosen_id}),)
     stays = tuple(a.model_copy(update={"chosen": a.id == chosen_id}) for a in stays)
     name = next(a.name for a in stays if a.id == chosen_id)
     return plan.model_copy(update={"accommodation": stays}), f"Set accommodation {chosen_id} {name}"

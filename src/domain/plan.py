@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
 from domain.currency import Currencies
 from domain.trip_request import TransportMode
@@ -80,6 +80,14 @@ class PlanItem(_Frozen):
     note: str | None = None
     option_id: str | None = None
     getting_there: str | None = Field(default=None, max_length=120)
+
+    # A longer hint from the model is cut, not rejected; a blank one is none
+    @field_validator("getting_there", mode="before")
+    @classmethod
+    def _cut_getting_there(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()[:120] or None
+        return value
 
 
 # One date of the trip with its items in time order

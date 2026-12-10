@@ -150,10 +150,12 @@ def choices_from_plan(plan: Plan, request: TripRequest) -> TripRequest:
         local_mode = transport.local_mode
         if local is not None and local.mode in LOCAL_MODES:
             local_mode = local.mode  # type: ignore[assignment]
-        transport = TransportChoice(
-            outbound=leg_choice("outbound", transport.outbound),
-            return_=leg_choice("return", transport.return_),
-            local_mode=local_mode,
+        transport = TransportChoice.model_validate(
+            {
+                "outbound": leg_choice("outbound", transport.outbound),
+                "return": leg_choice("return", transport.return_),
+                "local_mode": local_mode,
+            }
         )
     stay = request.stay
     hotel = next((a for a in plan.accommodation if a.chosen), None)
