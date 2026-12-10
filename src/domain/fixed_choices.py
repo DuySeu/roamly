@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 from collections.abc import Mapping
 from decimal import Decimal
 from typing import get_args
 
+from pydantic import ValidationError
+
+from domain.currency import Currencies, to_vnd
 from domain.plan import Accommodation, Leg, Plan, TransportOption
 from domain.trip_request import (
+    PLACE_MAX_LEN,
     Language,
     LegChoice,
     LegMode,
@@ -19,7 +24,6 @@ from domain.trip_request import (
     TripRequest,
 )
 
-PLACE_MAX_LEN = 200
 LEG_MODES: tuple[str, ...] = get_args(LegMode)
 LOCAL_MODES: tuple[str, ...] = get_args(LocalMode)
 
@@ -125,9 +129,17 @@ def fixed_stay(request: TripRequest, estimate: Accommodation | None) -> Accommod
     )
 
 
-# A price the visitor can have typed or a source gave; the model's own estimate is not a choice
-def _kept_price(price: Decimal, basis: str) -> Decimal | None:
-    return price if basis in ("visitor", "source") and price > 0 else None
+# A price the visitor can have typed or a source gave, in VND; the model's own estimate is not a
+# choice, and a price that cannot be converted is dropped
+def _kept_price(
+    price: Decimal, currency: str, basis: str, currencies: Currencies
+) -> Decimal | None:
+    if basis not in ("visitor", "source") or price <= 0:
+        return None
+    try:
+        return to_vnd(price, currency, currencies).quantize(Decimal("0.01"))
+    except (ValueError, ArithmeticError):
+        return None
 
 
 # The request's choices re-read from the plan's chosen options; a part without one stays as it was
@@ -140,11 +152,19 @@ def choices_from_plan(plan: Plan, request: TripRequest) -> TripRequest:
             option = chosen.get(leg)
             if option is None or option.mode not in LEG_MODES:
                 return old
-            return LegChoice(
-                mode=option.mode,  # type: ignore[arg-type]
-                depart_time=option.depart[11:16] if option.depart else None,
-                price_per_person=_kept_price(option.price_per_person, option.price_basis),
-            )
+            try:
+                return LegChoice(
+                    mode=option.mode,  # type: ignore[arg-type]
+                    depart_time=option.depart[11:16] if option.depart else None,
+                    price_per_person=_kept_price(
+                        option.price_per_person,
+                        option.price_currency,
+                        option.price_basis,
+                        plan.currencies,
+                    ),
+                )
+            except ValidationError:
+                return old
 
         local = chosen.get("local")
         local_mode = transport.local_mode
@@ -161,8 +181,14 @@ def choices_from_plan(plan: Plan, request: TripRequest) -> TripRequest:
     hotel = next((a for a in plan.accommodation if a.chosen), None)
     if stay is not None and hotel is not None:
         text = f"{hotel.name}, {hotel.area}" if hotel.area else hotel.name
-        stay = StayChoice(
-            text=text[:PLACE_MAX_LEN],
-            price_per_night=_kept_price(hotel.price_per_night, hotel.price_basis),
-        )
+        with contextlib.suppress(ValidationError):
+            stay = StayChoice(
+                text=text[:PLACE_MAX_LEN],
+                price_per_night=_kept_price(
+                    hotel.price_per_night,
+                    hotel.price_currency,
+                    hotel.price_basis,
+                    plan.currencies,
+                ),
+            )
     return request.model_copy(update={"transport": transport, "stay": stay})

@@ -103,13 +103,16 @@ export function TripForm({
             </option>
           ))}
         </select>
-        <input
-          type="time"
-          className={`${INPUT} tabular-nums`}
-          aria-label={t("form.legTime", { leg: name })}
-          value={current.depart_time}
-          onChange={(event) => setLeg(key, { depart_time: event.target.value })}
-        />
+        <div className={FIELD}>
+          <input
+            type="time"
+            className={`${INPUT} tabular-nums`}
+            aria-label={t("form.legTime", { leg: name })}
+            value={current.depart_time}
+            onChange={(event) => setLeg(key, { depart_time: event.target.value })}
+          />
+          <p className={HELP}>{t("form.legTimeHint")}</p>
+        </div>
         <div className={FIELD}>
           <input
             id={`trip-${priceError}`}
@@ -117,10 +120,12 @@ export function TripForm({
             inputMode="numeric"
             autoComplete="off"
             aria-label={t("form.legPrice", { leg: name })}
+            placeholder={t("form.legPricePlaceholder")}
             value={grouped(current.price)}
             onChange={(event) => setLeg(key, { price: toDigits(event.target.value) })}
             {...describe(priceError)}
           />
+          <p className={HELP}>{t("form.legPriceHint")}</p>
           {errorFor(priceError)}
         </div>
       </div>

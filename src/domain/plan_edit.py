@@ -41,6 +41,19 @@ class EditRejected(Exception):
         self.errors = list(errors)
 
 
+# Fields of a transport item that its option owns; changing them needs a new option
+LINKED_ITEM_FIELDS = frozenset(
+    {
+        "start_time",
+        "end_time",
+        "price_per_person",
+        "price_currency",
+        "price_basis",
+        "transport_mode",
+    }
+)
+
+
 # Item fields an edit may change: null means unchanged, and text is cleared with ""
 class ItemChanges(_Frozen):
     start_time: TimeOfDay | None = None
@@ -208,6 +221,13 @@ def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, str]:
             day, pos = _find_item(plan, op.item_id, op.op)
             old = plan.days[day].items[pos]
             fields = op.changes.model_dump(exclude_none=True)
+            if old.option_id and not LINKED_ITEM_FIELDS.isdisjoint(fields):
+                raise EditRejected(
+                    [
+                        f"update_item: {old.id} stands for transport option {old.option_id}, "
+                        "use add_transport_option to change it"
+                    ]
+                )
             new = PlanItem.model_validate({**old.model_dump(), **fields})
             return _swap_item(plan, day, pos, new), f"Updated {new.id} {new.title}"
 

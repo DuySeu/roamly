@@ -42,7 +42,7 @@ class ResearchDeps:
     save_sources: Callable[[UUID, ResearchKind, Sequence[SearchHit]], list[SourceRow]]
 
 
-# Research the trip: six searches, weather and (abroad) the exchange rate, in parallel.
+# Research the trip: up to six searches, weather and (abroad) the exchange rate, in parallel.
 # A failed search is listed in failed_kinds; QuotaExhausted, no search at all, or no rate abroad
 # stop the research. Sources are saved after the parallel part, in the calling thread.
 def run_research(

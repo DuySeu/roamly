@@ -417,3 +417,22 @@ def test_prompt_states_one_option_per_leg_and_sights_near_the_stay():
     _, system = provider.calls[0]
     assert "2 to 3" not in system
     assert "getting_there" in system
+
+
+def test_model_claiming_a_visitor_price_on_an_ai_trip_is_demoted_to_estimate():
+    data = json.loads(answer(Decimal(1), chosen_only(dalat_plan())))
+    data["accommodation"][0]["price_basis"] = "visitor"
+    data["transport_options"][0]["price_basis"] = "visitor"
+    data["days"][0]["items"][0]["price_basis"] = "visitor"
+    provider = FakeProvider([json.dumps(data)])
+    plan = generate_plan(
+        make_router(provider),
+        dalat_request(budget_amount=None, budget_scope=None),
+        DALAT_RESEARCH,
+        None,
+        CTX,
+    ).plan
+    bases = {a.price_basis for a in plan.accommodation}
+    bases |= {o.price_basis for o in plan.transport_options}
+    bases |= {i.price_basis for d in plan.days for i in d.items}
+    assert "visitor" not in bases

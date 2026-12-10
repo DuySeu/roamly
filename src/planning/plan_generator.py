@@ -16,6 +16,7 @@ from domain.fixed_choices import fixed_stay, fixed_transport_options
 from domain.plan import (
     MAX_TIP_CHARS,
     MAX_TIPS,
+    Accommodation,
     Plan,
     PlanItem,
     PlanWarning,
@@ -176,6 +177,22 @@ def _place(items: tuple[PlanItem, ...], item: PlanItem, first: bool) -> tuple[Pl
 # The model's draft as a full plan: ids, currencies and weather set by code, the visitor's fixed
 # transport and stay put over the model's, linked transport items added
 def _assemble(draft: DraftPlan, request: TripRequest, research: ResearchBundle) -> Plan:
+    # Only the visitor's own price is "visitor"; the model's claim of one is an estimate
+    def demote[T: PlanItem | TransportOption | Accommodation](part: T) -> T:
+        if part.price_basis == "visitor":
+            return part.model_copy(update={"price_basis": "estimate"})  # type: ignore[return-value]
+        return part
+
+    draft = draft.model_copy(
+        update={
+            "transport_options": tuple(demote(o) for o in draft.transport_options),
+            "accommodation": tuple(demote(a) for a in draft.accommodation),
+            "days": tuple(
+                d.model_copy(update={"items": tuple(demote(i) for i in d.items)})
+                for d in draft.days
+            ),
+        }
+    )
     options = draft.transport_options
     if request.transport is not None:
         options = fixed_transport_options(request, {o.leg: o for o in options})

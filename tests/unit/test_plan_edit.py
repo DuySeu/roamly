@@ -419,3 +419,24 @@ def test_new_stay_replaces_the_old_one():
         PLAN, edit(SetAccommodation(op="set_accommodation", accommodation=stay)), REQ
     )
     assert [(a.name, a.chosen) for a in result.plan.accommodation] == [("Hotel Mới", True)]
+
+
+def test_update_item_of_a_transport_option_cannot_change_its_time_or_price():
+    for changes in (
+        ItemChanges(start_time="10:00"),
+        ItemChanges(price_per_person=Decimal(1)),
+        ItemChanges(transport_mode="bus"),
+    ):
+        with pytest.raises(EditRejected) as raised:
+            apply_edit(
+                PLAN, edit(UpdateItem(op="update_item", item_id="it_1", changes=changes)), REQ
+            )
+        assert "add_transport_option" in raised.value.errors[0]
+
+
+def test_update_item_of_a_transport_option_may_change_its_note():
+    changes = ItemChanges(note="gate B")
+    result = apply_edit(
+        PLAN, edit(UpdateItem(op="update_item", item_id="it_1", changes=changes)), REQ
+    )
+    assert item_of(result.plan, "it_1").note == "gate B"

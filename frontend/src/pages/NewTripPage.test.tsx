@@ -68,6 +68,8 @@ describe("NewTripPage", () => {
     expect(screen.getByLabelText("Outbound mode")).toBeInTheDocument();
     expect(screen.getByLabelText("Outbound departure time")).toBeInTheDocument();
     expect(screen.getByLabelText("Outbound price per person (VND)")).toBeInTheDocument();
+    expect(screen.getByText("VND per person, optional")).toBeInTheDocument();
+    expect(screen.getByText("Departure time, optional")).toBeInTheDocument();
     expect(screen.queryByLabelText("Return mode")).toBeNull();
     await user.click(screen.getByRole("checkbox", { name: "Same as outbound" }));
     expect(screen.getByLabelText("Return mode")).toBeInTheDocument();
