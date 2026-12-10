@@ -431,7 +431,7 @@ def test_update_item_of_a_transport_option_cannot_change_its_time_or_price():
             apply_edit(
                 PLAN, edit(UpdateItem(op="update_item", item_id="it_1", changes=changes)), REQ
             )
-        assert "add_transport_option" in raised.value.errors[0]
+        assert "update_transport_option" in raised.value.errors[0]
 
 
 def test_update_item_of_a_transport_option_may_change_its_note():
@@ -440,3 +440,31 @@ def test_update_item_of_a_transport_option_may_change_its_note():
         PLAN, edit(UpdateItem(op="update_item", item_id="it_1", changes=changes)), REQ
     )
     assert item_of(result.plan, "it_1").note == "gate B"
+
+
+# The operation that changes one thing about an option and keeps the rest
+def retime(option_id: str, **changes: Any) -> dict[str, Any]:
+    return {"op": "update_transport_option", "option_id": option_id, "changes": changes}
+
+
+def test_changing_a_departure_time_keeps_the_rest_and_moves_the_linked_item():
+    before = next(o for o in PLAN.transport_options if o.leg == "outbound" and o.chosen)
+    plan = apply_edit(PLAN, edit(retime(before.id, depart_time="05:30")), REQ).plan
+    after = option_of(plan, before.id)
+    assert after.depart == f"{REQ.start_date.isoformat()}T05:30"
+    assert after.price_per_person == before.price_per_person
+    item = next(i for i in all_items(plan) if i.option_id == before.id)
+    assert item.start_time == "05:30"
+
+
+def test_changing_an_unchosen_option_does_not_choose_it():
+    other = next(o for o in PLAN.transport_options if o.leg == "outbound" and not o.chosen)
+    plan = apply_edit(PLAN, edit(retime(other.id, depart_time="09:00")), REQ).plan
+    assert option_of(plan, other.id).chosen is False
+    assert not any(i.option_id == other.id for i in all_items(plan))
+
+
+def test_a_local_option_has_no_departure_time():
+    local = next(o for o in PLAN.transport_options if o.leg == "local")
+    with pytest.raises(EditRejected):
+        apply_edit(PLAN, edit(retime(local.id, depart_time="09:00")), REQ)

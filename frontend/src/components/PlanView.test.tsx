@@ -66,16 +66,33 @@ describe("PlanView", () => {
     expect(screen.queryByText(/^1 [A-Z]{3} = /)).toBeNull();
   });
 
-  it("transport_options_group_by_leg_and_mark_the_chosen_one", () => {
+  it("transport_shows_only_the_chosen_option_of_each_leg_with_its_times", () => {
     renderPlan(seeded(DOMESTIC_TRIP_ID), "transport");
-    const outbound = screen.getByRole("region", { name: "Getting there" });
-    const options = within(outbound).getAllByRole("listitem");
-    expect(options).toHaveLength(2);
-    expect(within(options[0] as HTMLElement).getByText("Chosen")).toBeInTheDocument();
-    expect(within(options[1] as HTMLElement).queryByText("Chosen")).toBeNull();
-    expect(within(outbound).getByText("Ask in the chat to switch")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Getting back" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Getting around" })).toBeInTheDocument();
+    const outbound = screen.getByRole("region", { name: /^Getting there/ });
+    expect(within(outbound).getByText("Phương Trang sleeper bus, Sài Gòn to Đà Lạt")).toBeInTheDocument();
+    expect(within(outbound).getByText("06:30 → 13:00")).toBeInTheDocument();
+    expect(screen.queryByText("Vietjet SGN to DLI")).toBeNull();
+    expect(screen.queryByText("Chosen")).toBeNull();
+    expect(screen.queryByText("Pros")).toBeNull();
+    expect(screen.getByRole("region", { name: /^Getting back/ })).toBeInTheDocument();
+    const around = screen.getByRole("region", { name: "Getting around" });
+    const about = new Intl.NumberFormat("en-US", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(120000);
+    expect(within(around).getByText(`~${about}`)).toBeInTheDocument();
+    expect(screen.queryByText("Estimate")).toBeNull();
+  });
+
+  it.each(["itinerary", "transport", "checklist"] as const)("%s_marks_estimates_with_a_symbol_not_a_badge", (tab) => {
+    renderPlan(seeded(DOMESTIC_TRIP_ID), tab);
+    expect(screen.queryByText("Estimate")).toBeNull();
+    expect(screen.queryByText("Chosen")).toBeNull();
+  });
+
+  it("stay_shows_only_the_chosen_place_with_its_dates", () => {
+    renderPlan(seeded(DOMESTIC_TRIP_ID), "transport");
+    const stay = screen.getByRole("region", { name: "Stay" });
+    expect(within(stay).getByText("Dalat Wonder Resort")).toBeInTheDocument();
+    expect(screen.queryByText("Pine Hill Homestay")).toBeNull();
+    expect(within(stay).getByText(/ → /)).toBeInTheDocument();
   });
 
   it("header_shows_title_totals_and_tab_bar_on_every_tab", () => {
@@ -83,7 +100,7 @@ describe("PlanView", () => {
     expect(screen.getByRole("heading", { level: 1, name: /Đà Lạt in 4 days/ })).toBeInTheDocument();
     expect(screen.getByText("Plan total")).toBeInTheDocument();
     const tabs = within(screen.getByRole("tablist", { name: "Plan sections" })).getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Overview", "Itinerary", "Transport", "Stay", "Checklist"]);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Overview", "Itinerary", "Transport & stay", "Checklist"]);
     expect(screen.getByRole("tab", { name: "Checklist" })).toHaveAttribute("aria-selected", "true");
   });
 
@@ -98,8 +115,8 @@ describe("PlanView", () => {
   it("clicking_a_tab_calls_on_tab_change", async () => {
     const onTabChange = vi.fn();
     renderPlan(seeded(DOMESTIC_TRIP_ID), "itinerary", onTabChange);
-    await userEvent.click(screen.getByRole("tab", { name: "Stay" }));
-    expect(onTabChange).toHaveBeenCalledWith("stay");
+    await userEvent.click(screen.getByRole("tab", { name: "Transport & stay" }));
+    expect(onTabChange).toHaveBeenCalledWith("transport");
   });
 
   it("arrow_keys_move_between_tabs_and_wrap", async () => {
@@ -128,15 +145,15 @@ describe("PlanView", () => {
   it("empty_stay_and_checklist_tabs_show_an_empty_line", () => {
     const trip = seeded(DOMESTIC_TRIP_ID);
     const empty = { ...trip, plan: { ...trip.plan, accommodation: [], checklist: [] } };
-    const { unmount } = renderPlan(empty, "stay");
-    expect(screen.getByRole("tabpanel", { name: "Stay" })).toHaveTextContent("No place to stay in this plan yet.");
+    const { unmount } = renderPlan(empty, "transport");
+    expect(screen.getByRole("tabpanel", { name: "Transport & stay" })).toHaveTextContent("No place to stay in this plan yet.");
     unmount();
     renderPlan(empty, "checklist");
     expect(screen.getByRole("tabpanel", { name: "Checklist" })).toHaveTextContent("The checklist is empty.");
   });
 
   it("parse_plan_tab_falls_back_to_itinerary", () => {
-    expect(parsePlanTab("stay")).toBe("stay");
+    expect(parsePlanTab("transport")).toBe("transport");
     expect(parsePlanTab("bogus")).toBe("itinerary");
     expect(parsePlanTab(null)).toBe("itinerary");
   });

@@ -1,4 +1,4 @@
-export const PLAN_TABS = ["overview", "itinerary", "transport", "stay", "checklist"] as const;
+export const PLAN_TABS = ["overview", "itinerary", "transport", "checklist"] as const;
 export type PlanTab = (typeof PLAN_TABS)[number];
 
 const DEFAULT_TAB: PlanTab = "itinerary";
