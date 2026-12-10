@@ -195,7 +195,7 @@ ChangeKind = Literal[
     "move_item",
     "set_accommodation",
     "choose_option",
-    "add_option",
+    "update_option",
     "replace_day",
     "update_checklist",
     "update_request",
@@ -312,9 +312,12 @@ def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, Chang
         case AddTransportOption():
             option = op.option.model_copy(update={"id": next_id(plan, "tr"), "chosen": False})
             plan = plan.model_copy(update={"transport_options": (*plan.transport_options, option)})
-            if op.choose:
-                return _choose_option(plan, option.id, request, op.op)
-            return plan, Change("add_option", title=option.summary, leg=option.leg)
+            # Choosing first swaps the leg's linked item; then the leg's other options go
+            plan, change = _choose_option(plan, option.id, request, op.op)
+            kept = tuple(
+                o for o in plan.transport_options if o.leg != option.leg or o.id == option.id
+            )
+            return plan.model_copy(update={"transport_options": kept}), change
 
         case ReplaceDay():
             return _replace_day(plan, op, request)
@@ -395,7 +398,7 @@ def _keep_known_ids[E: (PlanItem, ChecklistItem)](
     return tuple(kept)
 
 
-# Choose a listed stay or add a new one; only one stays chosen
+# Choose a listed stay, or replace all stays with a new one; only one stays chosen
 def _set_accommodation(
     plan: Plan, op: SetAccommodation, request: TripRequest
 ) -> tuple[Plan, Change]:
@@ -419,7 +422,9 @@ def _set_accommodation(
 
 
 # Change fields of one option; a chosen one also rewrites the itinerary item that stands for it
-def _update_option(plan: Plan, op: UpdateTransportOption, request: TripRequest) -> tuple[Plan, str]:
+def _update_option(
+    plan: Plan, op: UpdateTransportOption, request: TripRequest
+) -> tuple[Plan, Change]:
     old = next((o for o in plan.transport_options if o.id == op.option_id), None)
     if old is None:
         raise EditRejected([f"{op.op}: unknown transport option id {op.option_id}"])
@@ -435,7 +440,7 @@ def _update_option(plan: Plan, op: UpdateTransportOption, request: TripRequest) 
     plan = plan.model_copy(update={"transport_options": options})
     if new.chosen:
         plan, _ = _choose_option(plan, new.id, request, op.op)
-    return plan, f"Updated {new.id} {new.summary}"
+    return plan, Change("update_option", title=new.summary, leg=new.leg)
 
 
 # Choose an option and swap the itinerary item that stands for the leg's chosen option

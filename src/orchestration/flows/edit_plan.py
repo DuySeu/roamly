@@ -62,7 +62,7 @@ CHANGE_LINES: dict[ChangeKind, tuple[str, str]] = {
     "move_item": ("Moved {title} to {day}", "Dời {title} sang ngày {day}"),
     "set_accommodation": ("Chose the stay {title}", "Chọn chỗ ở {title}"),
     "choose_option": ("Chose {title} for {leg}", "Chọn {title} cho {leg}"),
-    "add_option": ("Added {title} ({leg})", "Thêm {title} ({leg})"),
+    "update_option": ("Updated {title} for {leg}", "Cập nhật {title} cho {leg}"),
     "replace_day": (
         "Replaced the plan for {day} ({count} items)",
         "Thay kế hoạch ngày {day} ({count} mục)",
@@ -109,6 +109,7 @@ PROBLEM_LINES: dict[ProblemCode, tuple[str, str]] = {
         "ngày về không được trước ngày đi",
     ),
     "too_long": ("a trip lasts at most {count} days", "chuyến đi dài tối đa {count} ngày"),
+    "same_day_stay": ("a same-day trip has no hotel", "chuyến đi trong ngày không có khách sạn"),
     "country_unsupported": (
         "trips to {country} are not supported yet",
         "chưa hỗ trợ chuyến đi tới quốc gia {country}",
@@ -173,7 +174,7 @@ def run(
             yield from token_events(text)
             return
         with deps.pool.connection() as conn:
-            jobs.enqueue(conn, trip.id, request=new_request.model_dump(mode="json"))
+            jobs.enqueue(conn, trip.id, request=new_request.model_dump(mode="json", by_alias=True))
         replan = localized(message, REPLAN_STARTED)
         yield from token_events(
             f"{explanation}\n\n{changes_text(result.changed, message)}\n\n{replan}"

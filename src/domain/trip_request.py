@@ -148,7 +148,9 @@ class TripRequest(BaseModel):
         return self
 
 
-ProblemCode = Literal["start_in_past", "end_before_start", "too_long", "country_unsupported"]
+ProblemCode = Literal[
+    "start_in_past", "end_before_start", "too_long", "same_day_stay", "country_unsupported"
+]
 
 
 # A broken cross-field rule, without wording: the API and the chat word it their own way
@@ -169,6 +171,8 @@ def request_problems(request: TripRequest, today: date) -> list[RequestProblem]:
         problems.append(RequestProblem("end_before_start"))
     elif request.end_date - request.start_date >= timedelta(days=MAX_TRIP_DAYS):
         problems.append(RequestProblem("too_long", count=MAX_TRIP_DAYS))
+    if request.stay is not None and request.start_date == request.end_date:
+        problems.append(RequestProblem("same_day_stay"))
     try:
         local_currency_for(request.destination.country_code)
     except ValueError:
@@ -184,6 +188,7 @@ def validate_request(request: TripRequest, today: date) -> list[str]:
         "start_in_past": "start_date must be today ({day}) or later",
         "end_before_start": "end_date must not be before start_date",
         "too_long": "a trip lasts at most {count} days",
+        "same_day_stay": "a same-day trip has no hotel",
         "country_unsupported": "destination country {country} is not supported",
     }
     return [

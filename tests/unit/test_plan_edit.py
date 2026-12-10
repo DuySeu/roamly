@@ -202,17 +202,19 @@ def test_choosing_an_unknown_option_is_rejected():
         )
 
 
-def test_add_transport_option_with_choose_true_becomes_the_chosen_one():
-    result = apply_edit(
-        PLAN, edit(AddTransportOption(op="add_transport_option", option=flight(), choose=True)), REQ
-    )
-    assert option_of(result.plan, "tr_6").chosen is True
-    assert option_of(result.plan, "tr_1").chosen is False
-    linked = [i for i in all_items(result.plan) if i.option_id]
-    assert sorted(i.option_id or "" for i in linked) == ["tr_3", "tr_6"]
-    assert result.plan.days[0].items[0].start_time == "09:00"
-    assert result.plan.days[0].items[0].id == "it_1"
-    assert result.changed == [Change("choose_option", title="Bamboo SGN - DLI", leg="outbound")]
+def test_add_transport_option_chooses_it_whatever_the_choose_flag():
+    for choose in (True, False):
+        result = apply_edit(
+            PLAN,
+            edit(AddTransportOption(op="add_transport_option", option=flight(), choose=choose)),
+            REQ,
+        )
+        assert option_of(result.plan, "tr_6").chosen is True
+        linked = [i for i in all_items(result.plan) if i.option_id]
+        assert sorted(i.option_id or "" for i in linked) == ["tr_3", "tr_6"]
+        assert result.plan.days[0].items[0].start_time == "09:00"
+        assert result.plan.days[0].items[0].id == "it_1"
+        assert result.changed == [Change("choose_option", title="Bamboo SGN - DLI", leg="outbound")]
 
 
 def test_add_transport_option_ignores_a_chosen_flag_and_id_from_the_model():
