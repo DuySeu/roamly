@@ -14,7 +14,7 @@ from research.queries import ResearchKind, build_queries
 from research.research_service import ResearchBundle, ResearchDeps, run_research
 from service.tavily.search import SearchHit
 from tests.fakes import FakeSearch
-from tests.fixtures.builders import bangkok_request, dalat_request
+from tests.fixtures.builders import bangkok_request, dalat_fixed_request, dalat_request
 
 TODAY = date(2026, 11, 17)
 TRIP_ID = uuid4()
@@ -75,6 +75,15 @@ def test_domestic_trip_skips_rate_and_has_no_local_currency():
     assert bundle.currencies.local is None and bundle.currencies.local_to_home_rate is None
     assert bundle.failed_kinds == ()
     assert len(search.calls) == 6
+
+
+def test_skipped_kinds_are_not_failed():
+    search = FakeSearch(default=[HIT])
+
+    bundle = run_research(dalat_fixed_request(), TRIP_ID, deps_for(search, Calls()), TODAY)
+
+    assert bundle.failed_kinds == ()
+    assert len(search.calls) == 4
 
 
 def test_each_search_gets_its_research_kind_as_task():
