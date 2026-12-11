@@ -16,6 +16,14 @@ describe("AppShell", () => {
     expect(localStorage.getItem("tripPlanner.lang")).toBe("vi");
   });
 
+  it("sidebar_logo_is_section_title_size", async () => {
+    renderApp("/");
+    const logos = await screen.findAllByRole("link", { name: "Roamly" });
+    const sidebarLogo = logos.find((link) => link.classList.contains("text-xl"));
+    expect(sidebarLogo).toBeDefined();
+    expect(sidebarLogo?.querySelector("svg")).toHaveAttribute("width", "24");
+  });
+
   it("sidebar_lists_conversations_with_links", async () => {
     renderApp("/");
     const list = screen.getByRole("region", { name: "Conversations" });

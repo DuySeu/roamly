@@ -10,7 +10,7 @@ from core.constants import ModelId
 from db.repositories.messages import MessageRow
 from domain.plan_edit import UpdateRequest
 from models.model_router import CallContext, ModelRouter
-from planning.plan_editor import compact_plan, propose_edit
+from planning.plan_editor import LANGUAGE_NAMES, compact_plan, propose_edit
 from tests.fakes import FakeProvider, FakeSink
 from tests.fixtures.builders import bangkok_plan, dalat_plan, dalat_request
 
@@ -110,3 +110,11 @@ def test_compact_plan_lists_tips():
     plan = dalat_plan().model_copy(update={"tips": ("Bring a jacket", "Book the train early")})
     text = compact_plan(plan)
     assert "tips:\n  Bring a jacket\n  Book the train early" in text
+
+
+def test_explanation_follows_the_request_and_items_follow_the_trip():
+    provider = FakeProvider([GOOD])
+    propose_edit(make_router(provider), REQ, PLAN, [], "đổi khách sạn", CTX)
+    _, system = provider.calls[0]
+    assert f"Write item text in {LANGUAGE_NAMES[REQ.language]}, the language of the plan." in system
+    assert "Write the explanation in the language of <request>" in system

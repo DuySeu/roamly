@@ -11,6 +11,7 @@ from domain.plan import Accommodation, ChecklistItem, Plan, PlanItem, TransportO
 from domain.plan_edit import (
     AddItem,
     AddTransportOption,
+    Change,
     ChooseTransportOption,
     EditRejected,
     ItemChanges,
@@ -77,7 +78,7 @@ def test_remove_item_leaves_every_other_item_unchanged():
     result = apply_edit(PLAN, edit(RemoveItem(op="remove_item", item_id="it_8")), REQ)
     before = [i for i in all_items(PLAN) if i.id != "it_8"]
     assert all_items(result.plan) == before
-    assert result.changed == ["Removed it_8 Nhà thờ Con Gà và Dinh Bảo Đại"]
+    assert result.changed == [Change("remove_item", title="Nhà thờ Con Gà và Dinh Bảo Đại")]
 
 
 def test_unknown_item_id_is_rejected():
@@ -118,7 +119,7 @@ def test_add_item_goes_in_time_order_with_a_fresh_id():
     result = apply_edit(PLAN, edit(AddItem(op="add_item", date=date(2026, 12, 21), item=new)), REQ)
     items = result.plan.days[1].items
     assert [i.id for i in items] == ["it_5", "it_6", "it_17", "it_7", "it_8", "it_9"]
-    assert result.changed == ["Added it_17 Cà phê Tùng on 2026-12-21"]
+    assert result.changed == [Change("add_item", title="Cà phê Tùng", day=date(2026, 12, 21))]
 
 
 def test_new_items_get_fresh_ids_that_do_not_collide():
@@ -181,7 +182,7 @@ def test_choose_transport_option_swaps_linked_item_and_flags():
     assert (linked.id, linked.option_id, linked.transport_mode) == ("it_1", "tr_2", "flight")
     assert (linked.price_per_person, linked.price_basis) == (Decimal(1500000), "estimate")
     assert [i.id for i in result.plan.days[0].items] == ["it_1", "it_2", "it_3", "it_4"]
-    assert result.changed == ["Chose tr_2 for outbound"]
+    assert result.changed == [Change("choose_option", title="Vietjet SGN - DLI", leg="outbound")]
     assert check_plan(result.plan, REQ, DALAT_SOURCE_IDS).errors == []
 
 
@@ -211,7 +212,9 @@ def test_add_transport_option_chooses_it_whatever_the_choose_flag():
         assert option_of(result.plan, "tr_6").chosen is True
         linked = [i for i in all_items(result.plan) if i.option_id]
         assert sorted(i.option_id or "" for i in linked) == ["tr_3", "tr_6"]
+        assert result.plan.days[0].items[0].start_time == "09:00"
         assert result.plan.days[0].items[0].id == "it_1"
+        assert result.changed == [Change("choose_option", title="Bamboo SGN - DLI", leg="outbound")]
 
 
 def test_add_transport_option_ignores_a_chosen_flag_and_id_from_the_model():
@@ -253,7 +256,7 @@ def test_set_accommodation_by_id_unchooses_the_other():
         ("ac_1", False),
         ("ac_2", True),
     ]
-    assert result.changed == ["Set accommodation ac_2 Pine Hill Homestay"]
+    assert result.changed == [Change("set_accommodation", title="Pine Hill Homestay")]
 
 
 def test_set_accommodation_with_a_new_stay_replaces_the_others_and_is_chosen():
@@ -333,7 +336,7 @@ def test_update_request_alone_returns_request_changes_and_same_plan():
     result = apply_edit(PLAN, edit(UpdateRequest(op="update_request", changes=changes)), REQ)
     assert result.plan is PLAN
     assert result.request_changes == changes
-    assert result.changed == ["Updated request: origin, travelers"]
+    assert result.changed == [Change("update_request", fields=("origin", "travelers"))]
 
 
 def test_update_request_mixed_with_other_ops_is_rejected():

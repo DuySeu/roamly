@@ -65,8 +65,8 @@ export function Sidebar({ onClose }: Props) {
   return (
     <div className="flex h-full flex-col gap-4 p-3">
       <div className="flex items-center justify-between gap-2 px-2 pt-1">
-        <Link to="/" className="inline-flex items-center gap-2 font-bold tracking-tight no-underline" onClick={onClose}>
-          <BrandMark />
+        <Link to="/" className="inline-flex items-center gap-2 text-xl font-bold tracking-tight no-underline" onClick={onClose}>
+          <BrandMark size={24} />
           {t("app.name")}
         </Link>
         <button type="button" className={`${BUTTON.icon} lg:hidden`} aria-label={t("common.close")} onClick={onClose}>

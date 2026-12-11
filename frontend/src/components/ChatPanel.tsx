@@ -15,7 +15,6 @@ import {
   Plane,
   Plus,
   Search,
-  Sparkles,
   TrainFront,
   TriangleExclamationPoint,
 } from "lucide-react";
@@ -44,6 +43,7 @@ import { BookingLinks } from "./BookingLinks.tsx";
 import { FlightCard } from "./FlightCard.tsx";
 import { HotelCard } from "./HotelCard.tsx";
 import { MessageActions } from "./MessageActions.tsx";
+import { BrandMark } from "../layout/BrandMark.tsx";
 import { SuggestionCard } from "./SuggestionCard.tsx";
 import { DEFAULT_ORIGIN } from "./validateTripForm.ts";
 import { BANNER, BUTTON, TITLE } from "../styles/recipes.ts";
@@ -395,8 +395,8 @@ export function ChatPanel({ header, conversationId, trip, disabledReason, onConv
 
         {isCentered && (
           <section className="mt-auto flex animate-pop-in flex-col items-center gap-6 pt-6 text-center" aria-labelledby="chat-welcome">
-            <span className="flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground ring-8 ring-accent/40">
-              <Sparkles size={28} strokeWidth={1.75} aria-hidden="true" />
+            <span className="flex size-20 items-center justify-center rounded-full bg-accent ring-8 ring-accent/40">
+              <BrandMark size={48} />
             </span>
             <div className="flex flex-col gap-2">
               <h2 id="chat-welcome" className={TITLE.page}>
@@ -412,8 +412,8 @@ export function ChatPanel({ header, conversationId, trip, disabledReason, onConv
             className="m-auto flex w-full max-w-md animate-pop-in flex-col items-center gap-6 py-6 text-center"
             aria-labelledby="chat-welcome"
           >
-            <span className="flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground ring-8 ring-accent/40">
-              <Sparkles size={28} strokeWidth={1.75} aria-hidden="true" />
+            <span className="flex size-20 items-center justify-center rounded-full bg-accent ring-8 ring-accent/40">
+              <BrandMark size={48} />
             </span>
             <div className="flex flex-col gap-2">
               <h2 id="chat-welcome" className={TITLE.section}>
