@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from urllib.parse import unquote_plus
 from uuid import uuid4
 
+import httpx
 import pytest
 from psycopg_pool import ConnectionPool
 
@@ -23,6 +24,8 @@ from db.repositories.research import sources_for_trip
 from db.repositories.trips import TripRow, create_trip, get_trip, save_plan
 from db.repositories.users import UserRow, claim_user
 from domain.booking import BookingDates
+from domain.budget import total_cost_vnd
+from domain.plan import Plan, Weather
 from models.llm_factory import ProviderCallError
 from models.model_router import ModelRouter
 from orchestration.events import ChatEvent, progress_event, to_sse
@@ -87,7 +90,20 @@ def edit_answer(*ops: dict[str, Any]) -> str:
 RENAME = edit_answer(
     {"op": "update_item", "item_id": "it_3", "changes": {"title": "Cafe by the lake"}}
 )
-CHANGE_TRAVELERS = edit_answer({"op": "update_request", "changes": {"travelers": 3}})
+
+
+# One function call as the orchestrator writes it
+def call(function: str, /, **params: Any) -> dict[str, Any]:
+    return {"name": function, "params": params}
+
+
+# The orchestrator's answer for a change of the open trip
+def edit_route(*calls: dict[str, Any]) -> str:
+    return route("edit_plan", params={"calls": list(calls)})
+
+
+EDIT_DAY_1 = edit_route(call("edit_days", days=[1]))
+FIVE_PEOPLE = call("set_travelers", travelers=5)
 
 
 # Everything one test needs: a provider that scripts the model, the deps and the stand-ins
@@ -101,6 +117,7 @@ class Rig:
         sink: DbCallSink | FakeSink | None = None,
         guardrail: Mapping[str, Any] | None = None,
         chat_choices: frozenset[str] = frozenset(),
+        weather: Callable[..., dict[date, Weather]] | None = None,
     ) -> None:
         self.provider = provider or FakeProvider(script)
         self.sink = sink or FakeSink()
@@ -122,8 +139,19 @@ class Rig:
             lambda: NOW,
             lambda q, language: [],
             guardrail,
+            weather=weather or self.sunny,
         )
+        self.weather_calls: list[tuple[date, date]] = []
         self.router = router
+
+    # The same weather for every date asked for
+    def sunny(
+        self, lat: float, lon: float, start: date, end: date, today: date
+    ) -> dict[date, Weather]:
+        self.weather_calls.append((start, end))
+        days = [start + timedelta(days=n) for n in range((end - start).days + 1)]
+        sun = Weather(summary="Sun", temp_min_c=15, temp_max_c=24, precip_mm=0, basis="typical")
+        return dict.fromkeys(days, sun)
 
     # Save the visitor's message and stream the reply to the end
     def say(
@@ -332,7 +360,7 @@ def test_llm_calls_carry_the_user_message_id(db_pool, db_conn, conversation, rea
 
 
 def test_edit_overwrites_plan_before_any_token(db_pool, db_conn, conversation, ready_trip):
-    rig = Rig(db_pool, [route("edit_plan"), RENAME])
+    rig = Rig(db_pool, [EDIT_DAY_1, RENAME])
     events = rig.say(conversation.id, "Rename the walk", ready_trip, ready_trip.plan_revision)
 
     reply = [e for e in events if e.type != "progress"]
@@ -347,26 +375,16 @@ def test_edit_overwrites_plan_before_any_token(db_pool, db_conn, conversation, r
     assert "Cafe by the lake" in titles and saved.model_id == "m"
 
 
-NEW_STAY = edit_answer(
-    {
-        "op": "set_accommodation",
-        "accommodation": {
-            "name": "Ana Mandara",
-            "check_in": "2026-12-20",
-            "check_out": "2026-12-23",
-            "price_per_night": 900000,
-        },
-    }
-)
+NEW_STAY = edit_route(call("set_stay", name="Ana Mandara"))
 
 
-def test_edit_of_fixed_hotel_updates_trip_stay(db_pool, db_conn, user, conversation):
+def test_new_hotel_updates_a_fixed_stay(db_pool, db_conn, user, conversation):
     fields = {**DALAT_FIELDS, "stay": {"text": "Hotel A"}}
     trip = create_trip(db_conn, user.id, fields, None)
     trip = save_plan(
         db_conn, trip.id, 0, dalat_plan().model_dump(mode="json"), Decimal("1000000"), False, "m"
     )
-    rig = Rig(db_pool, [route("edit_plan"), NEW_STAY])
+    rig = Rig(db_pool, [NEW_STAY])
     rig.say(conversation.id, "Stay at Ana Mandara", trip, trip.plan_revision)
 
     saved = get_trip(db_conn, trip.id)
@@ -375,37 +393,33 @@ def test_edit_of_fixed_hotel_updates_trip_stay(db_pool, db_conn, user, conversat
     assert saved.transport is None
 
 
-def test_edit_on_ai_trip_leaves_choices_null(db_pool, db_conn, conversation, ready_trip):
-    rig = Rig(db_pool, [route("edit_plan"), NEW_STAY])
-    rig.say(conversation.id, "Stay at Ana Mandara", ready_trip, ready_trip.plan_revision)
+def test_new_hotel_without_a_price_keeps_the_old_one_and_says_so(
+    db_pool, db_conn, conversation, ready_trip
+):
+    rig = Rig(db_pool, [NEW_STAY])
+    events = rig.say(conversation.id, "Đổi sang Ana Mandara", ready_trip, 1)
 
     saved = get_trip(db_conn, ready_trip.id)
-    assert saved.plan_revision == ready_trip.plan_revision + 1
+    assert saved.plan is not None
+    [stay] = saved.plan["accommodation"]
+    assert (stay["name"], stay["price_per_night"]) == ("Ana Mandara", 1000000)
     assert saved.stay is None and saved.transport is None
+    assert "đang tạm giữ giá cũ: Ana Mandara 1.000.000 VND" in spoken(events)
+    assert len(rig.provider.calls) == 1
 
 
 def test_vietnamese_edit_lists_changes_in_vietnamese(db_pool, conversation, ready_trip):
-    rig = Rig(db_pool, [route("edit_plan"), RENAME])
+    rig = Rig(db_pool, [EDIT_DAY_1, RENAME])
     events = rig.say(conversation.id, "Đổi tên chỗ đi dạo", ready_trip, ready_trip.plan_revision)
     text = spoken(events)
     assert "Đã đổi:\n- Cập nhật Cafe by the lake" in text and "it_3" not in text
-
-
-def test_request_change_lists_the_field_before_the_replan_notice(db_pool, conversation, ready_trip):
-    rig = Rig(db_pool, [route("edit_plan"), CHANGE_TRAVELERS])
-    events = rig.say(
-        conversation.id, "đổi số người đi thành 3", ready_trip, ready_trip.plan_revision
-    )
-    text = spoken(events)
-    assert "Cập nhật chuyến đi: số người" in text
-    assert text.index("số người") < text.index("Đã bắt đầu lập lại kế hoạch")
 
 
 def test_edit_that_cannot_be_repaired_is_a_polite_reply_and_saves_no_plan(
     db_pool, db_conn, conversation, ready_trip
 ):
     bad = edit_answer({"op": "remove_item", "item_id": "it_999"})
-    rig = Rig(db_pool, [route("edit_plan"), bad, bad])
+    rig = Rig(db_pool, [EDIT_DAY_1, bad, bad])
     events = rig.say(conversation.id, "Drop it_999", ready_trip, ready_trip.plan_revision)
     assert kinds(events) == ["token"] * (len(kinds(events)) - 1) + ["done"]
     assert "could not turn that" in spoken(events)
@@ -425,39 +439,223 @@ def test_edit_while_job_active_yields_conflict_error_event(
     assert [m.role for m in recent_messages(db_conn, conversation.id, 5)] == ["user"]
 
 
-def test_update_request_queues_replan_job(db_pool, db_conn, conversation, ready_trip):
-    rig = Rig(db_pool, [route("edit_plan"), CHANGE_TRAVELERS])
-    events = rig.say(conversation.id, "We are 3 people", ready_trip, ready_trip.plan_revision)
-
-    assert "plan" not in [e.type for e in events]
-    assert "Re-planning has started" in spoken(events)
-    job = active_job(db_conn, ready_trip.id)
-    assert job is not None and job.request is not None and job.request["travelers"] == 3
-    trip = get_trip(db_conn, ready_trip.id)
-    assert (trip.travelers, trip.plan_revision) == (4, ready_trip.plan_revision)
+# The stored plan's days as JSON
+def days_of(trip: TripRow) -> list[dict[str, Any]]:
+    assert trip.plan is not None
+    return trip.plan["days"]
 
 
-def test_update_request_with_invalid_dates_queues_nothing(
+def test_more_travelers_is_saved_at_once(db_pool, db_conn, conversation, ready_trip):
+    rig = Rig(db_pool, [edit_route(FIVE_PEOPLE)])
+    events = rig.say(conversation.id, "Thêm 1 người", ready_trip, 1)
+
+    assert len(rig.provider.calls) == 1
+    reply = [e.type for e in events if e.type != "progress"]
+    assert reply[:2] == ["plan", "token"]
+    saved = get_trip(db_conn, ready_trip.id)
+    assert (saved.travelers, saved.plan_revision) == (5, 2)
+    assert saved.total_cost_vnd == total_cost_vnd(Plan.model_validate(saved.plan), 5)
+    assert active_job(db_conn, ready_trip.id) is None
+    assert "Số người: 4 → 5 (3 phòng)" in spoken(events)
+
+
+def test_the_orchestrator_sees_the_open_trip(db_pool, conversation, ready_trip):
+    rig = Rig(db_pool, [edit_route(FIVE_PEOPLE)])
+    rig.say(conversation.id, "Thêm 1 người", ready_trip, 1)
+    content = rig.provider.calls[0][0][-1]["content"]
+    assert "<trip>\n2026-12-20 to 2026-12-23, 4 travelers\n</trip>" in content
+
+
+def test_day_edit_calls_the_model_once_and_leaves_other_days(
     db_pool, db_conn, conversation, ready_trip
 ):
-    early = edit_answer(
-        {"op": "update_request", "changes": {"start_date": "2026-01-01", "end_date": "2026-01-03"}}
-    )
-    rig = Rig(db_pool, [route("edit_plan"), early])
-    events = rig.say(conversation.id, "Go in January", ready_trip, ready_trip.plan_revision)
-    assert "cannot make that change" in spoken(events)
+    rig = Rig(db_pool, [EDIT_DAY_1, RENAME])
+    rig.say(conversation.id, "Rename the walk", ready_trip, 1)
+    assert len(rig.provider.calls) == 2
+
+    # The test trip has no stored sources, so the rule check drops the ones its items cite
+    def unsourced(trip: TripRow) -> list[dict[str, Any]]:
+        dropped = {"price_basis": None, "source_id": None}
+        return [
+            {**day, "items": [{**i, **dropped} for i in day["items"]]} for day in days_of(trip)[1:]
+        ]
+
+    assert unsourced(get_trip(db_conn, ready_trip.id)) == unsourced(ready_trip)
+
+
+def test_day_edit_cannot_touch_another_day(db_pool, db_conn, conversation, ready_trip):
+    rig = Rig(db_pool, [edit_route(call("edit_days", days=[2])), RENAME, RENAME])
+    events = rig.say(conversation.id, "Rename the walk", ready_trip, 1)
+    assert "could not turn that" in spoken(events)
+    assert get_trip(db_conn, ready_trip.id).plan_revision == 1
+
+
+def test_combined_message_saves_once(db_pool, db_conn, conversation, ready_trip):
+    rig = Rig(db_pool, [edit_route(FIVE_PEOPLE, call("edit_days", days=[1])), RENAME])
+    events = rig.say(conversation.id, "5 people, and rename the walk", ready_trip, 1)
+    saved = get_trip(db_conn, ready_trip.id)
+    assert (saved.travelers, saved.plan_revision, len(rig.provider.calls)) == (5, 2, 2)
+    assert "Cafe by the lake" in [i["title"] for i in days_of(saved)[0]["items"]]
+    text = spoken(events)
+    assert "Travelers: 4 → 5" in text and "Updated Cafe by the lake" in text
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        ["not json", "not json"],
+        [ProviderCallError("provider_error", "ConnectError: down")],
+    ],
+)
+def test_combined_message_keeps_the_params_when_the_model_fails(
+    db_pool, db_conn, conversation, ready_trip, answers
+):
+    rig = Rig(db_pool, [edit_route(FIVE_PEOPLE, call("edit_days", days=[1])), *answers])
+    events = rig.say(conversation.id, "Thêm 1 người và đổi ngày 1", ready_trip, 1)
+    saved = get_trip(db_conn, ready_trip.id)
+    assert (saved.travelers, saved.plan_revision) == (5, 2)
+    assert days_of(saved) == days_of(ready_trip)
+    assert "Phần lịch trình chưa sửa được" in spoken(events)
+
+
+ONE_MORE_DAY = call("set_dates", end_date="2026-12-24")
+
+
+def test_later_return_adds_an_empty_day_and_asks(db_pool, db_conn, conversation, ready_trip):
+    rig = Rig(db_pool, [edit_route(ONE_MORE_DAY)])
+    events = rig.say(conversation.id, "Về muộn hơn 1 ngày", ready_trip, 1)
+    saved = get_trip(db_conn, ready_trip.id)
+    assert saved.end_date == date(2026, 12, 24)
     assert active_job(db_conn, ready_trip.id) is None
+    assert rig.weather_calls == [(date(2026, 12, 24), date(2026, 12, 24))]
+    assert days_of(saved)[4]["weather"]["summary"] == "Sun"
+    assert "Ngày 5 (24/12) đang trống" in spoken(events)
+    assert len(rig.provider.calls) == 1
 
 
-def test_refused_request_change_is_explained_in_vietnamese(db_pool, conversation, ready_trip):
-    early = edit_answer(
-        {"op": "update_request", "changes": {"start_date": "2026-01-01", "end_date": "2026-01-03"}}
-    )
-    rig = Rig(db_pool, [route("edit_plan"), early])
-    events = rig.say(conversation.id, "Đi vào tháng một", ready_trip, ready_trip.plan_revision)
+def test_fill_new_days_writes_the_new_day(db_pool, db_conn, conversation, ready_trip):
+    beach = {"title": "Tắm biển", "category": "sightseeing", "start_time": "08:00"}
+    fill = {**ONE_MORE_DAY, "params": {**ONE_MORE_DAY["params"], "fill_new_days": "yes"}}
+    added = edit_answer({"op": "add_item", "date": "2026-12-24", "item": beach})
+    rig = Rig(db_pool, [edit_route(fill), added])
+    events = rig.say(conversation.id, "Thêm 1 ngày đi biển", ready_trip, 1)
+    day = days_of(get_trip(db_conn, ready_trip.id))[4]
+    assert [i["title"] for i in day["items"]][0] == "Tắm biển"
+    assert "đang trống" not in spoken(events) and len(rig.provider.calls) == 2
+
+
+def test_weather_failure_does_not_stop_the_edit(db_pool, db_conn, conversation, ready_trip):
+    def down(*_: Any) -> dict[date, Weather]:
+        raise httpx.ConnectError("down")
+
+    rig = Rig(db_pool, [edit_route(ONE_MORE_DAY)], weather=down)
+    rig.say(conversation.id, "Về muộn hơn 1 ngày", ready_trip, 1)
+    assert days_of(get_trip(db_conn, ready_trip.id))[4]["weather"] is None
+
+
+def test_origin_change_queues_a_replan_with_the_other_changes(
+    db_pool, db_conn, conversation, ready_trip
+):
+    calls = (call("replan", origin="Huế"), FIVE_PEOPLE, call("edit_days", days=[1]))
+    rig = Rig(db_pool, [edit_route(*calls)])
+    events = rig.say(conversation.id, "Đi từ Huế, 5 người, đổi ngày 1", ready_trip, 1)
+
+    trip = get_trip(db_conn, ready_trip.id)
+    assert (trip.travelers, trip.plan_revision) == (5, 2)
+    assert trip.origin == ready_trip.origin
+    job = active_job(db_conn, ready_trip.id)
+    assert job is not None and job.request is not None
+    assert (job.request["origin"], job.request["travelers"]) == ("Huế", 5)
+    text = spoken(events)
+    assert text.index("nơi xuất phát") < text.index("Đã bắt đầu lập lại kế hoạch")
+    assert len(rig.provider.calls) == 1
+
+
+def test_replan_keeps_the_transport_named_with_it(db_pool, db_conn, conversation, ready_trip):
+    train = call("set_transport", leg="outbound", mode="train")
+    rig = Rig(db_pool, [edit_route(call("replan", origin="Huế"), train)])
+    events = rig.say(conversation.id, "Đi từ Huế bằng tàu", ready_trip, 1)
+
+    assert "Tàu hỏa Huế →" in spoken(events)
+    job = active_job(db_conn, ready_trip.id)
+    assert job is not None and job.request is not None
+    assert job.request["transport"]["outbound"]["mode"] == "train"
+    trip = get_trip(db_conn, ready_trip.id)
+    assert (trip.origin, trip.transport) == (ready_trip.origin, ready_trip.transport)
+
+
+def test_replan_alone_keeps_the_current_plan(db_pool, db_conn, conversation, ready_trip):
+    rig = Rig(db_pool, [edit_route(call("replan", language="en"))])
+    events = rig.say(conversation.id, "Write the plan in English", ready_trip, 1)
+    assert "plan" not in kinds(events) and "Re-planning has started" in spoken(events)
+    assert get_trip(db_conn, ready_trip.id).plan_revision == 1
+    job = active_job(db_conn, ready_trip.id)
+    assert job is not None and job.request is not None and job.request["language"] == "en"
+
+
+def test_refused_dates_save_nothing(db_pool, db_conn, conversation, ready_trip):
+    early = call("set_dates", start_date="2026-01-01", end_date="2026-01-03")
+    rig = Rig(db_pool, [edit_route(FIVE_PEOPLE, early)])
+    events = rig.say(conversation.id, "5 người, đi vào tháng một", ready_trip, 1)
     text = spoken(events)
     assert "Mình không thể thay đổi như vậy: ngày đi phải từ hôm nay" in text
     assert "start_date" not in text
+    assert get_trip(db_conn, ready_trip.id).travelers == 4
+    assert active_job(db_conn, ready_trip.id) is None
+
+
+def test_day_that_does_not_exist_is_refused(db_pool, db_conn, conversation, ready_trip):
+    rig = Rig(db_pool, [edit_route(FIVE_PEOPLE, call("edit_days", days=[9]))])
+    events = rig.say(conversation.id, "5 người, đổi ngày 9", ready_trip, 1)
+    assert "chỉ có 4 ngày" in spoken(events) and len(rig.provider.calls) == 1
+    assert get_trip(db_conn, ready_trip.id).travelers == 4
+
+
+def test_unchanged_value_says_so(db_pool, db_conn, conversation, ready_trip):
+    rig = Rig(db_pool, [edit_route(call("set_travelers", travelers=4))])
+    events = rig.say(conversation.id, "Đi 4 người", ready_trip, 1)
+    assert "plan" not in kinds(events) and "đã đúng như vậy" in spoken(events)
+    assert get_trip(db_conn, ready_trip.id).plan_revision == 1
+
+
+def test_no_calls_finds_the_day_by_item(db_pool, db_conn, conversation, ready_trip):
+    drop = edit_answer({"op": "remove_item", "item_id": "it_6"})
+    rig = Rig(db_pool, [edit_route(), drop])
+    rig.say(conversation.id, "Bỏ thác Datanla đi", ready_trip, 1)
+    ids = [i["id"] for d in days_of(get_trip(db_conn, ready_trip.id)) for i in d["items"]]
+    assert "it_6" not in ids
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        (),
+        (call("set_travelers", travelers=0),),
+        (call("set_transport", mode="bus"),),
+        (call("set_transport", leg="outbound", mode="walk"),),
+    ],
+)
+def test_calls_that_say_nothing_usable_ask_back(db_pool, db_conn, conversation, ready_trip, calls):
+    rig = Rig(db_pool, [edit_route(*calls)])
+    events = rig.say(conversation.id, "Đổi giúp mình", ready_trip, 1)
+    assert "vào ngày nào" in spoken(events) and len(rig.provider.calls) == 1
+    assert get_trip(db_conn, ready_trip.id).plan_revision == 1
+
+
+def test_plan_changed_while_the_model_writes_is_a_conflict(
+    db_pool, db_conn, conversation, ready_trip
+):
+    # Another tab saves between the read and the save
+    def changed(*_: Any) -> dict[date, Weather]:
+        with db_pool.connection() as conn:
+            save_plan(conn, ready_trip.id, 1, ready_trip.plan, Decimal(1), False, "m")
+        return {}
+
+    rig = Rig(db_pool, [edit_route(ONE_MORE_DAY)], weather=changed)
+    events = rig.say(conversation.id, "Về muộn hơn 1 ngày", ready_trip, 1)
+    assert kinds(events) == ["error", "done"]
+    saved = get_trip(db_conn, ready_trip.id)
+    assert (saved.end_date, saved.plan_revision) == (date(2026, 12, 23), 2)
 
 
 def test_research_searches_once_with_router_task_text(db_pool, db_conn, conversation, ready_trip):
@@ -1007,7 +1205,7 @@ def test_closing_stream_after_first_token_still_saves_assistant_message(
 def test_closing_stream_after_an_applied_edit_keeps_the_plan_and_the_text_so_far(
     db_pool, db_conn, conversation, ready_trip
 ):
-    rig = Rig(db_pool, [route("edit_plan"), RENAME])
+    rig = Rig(db_pool, [EDIT_DAY_1, RENAME])
     with db_pool.connection() as conn:
         turn = prepare_message(conn, conversation.id, "Rename the walk", ready_trip.id, 1)
     events = stream_reply(turn, rig.deps)
@@ -1258,21 +1456,21 @@ def test_follow_up_failing_after_a_step_reopens_the_card(db_pool, db_conn, conve
 
 
 def test_edit_reports_only_editing_before_the_save(db_pool, conversation, ready_trip):
-    rig = Rig(db_pool, [route("edit_plan"), RENAME])
+    rig = Rig(db_pool, [EDIT_DAY_1, RENAME])
     events = rig.say(conversation.id, "Rename the walk", ready_trip, ready_trip.plan_revision)
     assert steps(events) == ["understanding_request", "editing_plan"]
 
 
-def test_request_change_reports_only_editing_before_the_queue(db_pool, conversation, ready_trip):
-    rig = Rig(db_pool, [route("edit_plan"), CHANGE_TRAVELERS])
-    events = rig.say(conversation.id, "We are 3 people", ready_trip, ready_trip.plan_revision)
+def test_param_change_reports_only_editing(db_pool, conversation, ready_trip):
+    rig = Rig(db_pool, [edit_route(FIVE_PEOPLE)])
+    events = rig.say(conversation.id, "We are 5 people", ready_trip, ready_trip.plan_revision)
     assert steps(events) == ["understanding_request", "editing_plan"]
 
 
 def test_edit_is_saved_when_the_stream_is_closed_at_its_first_event(
     db_pool, db_conn, conversation, ready_trip
 ):
-    rig = Rig(db_pool, [route("edit_plan"), RENAME])
+    rig = Rig(db_pool, [EDIT_DAY_1, RENAME])
     with db_pool.connection() as conn:
         turn = prepare_message(conn, conversation.id, "Rename the walk", ready_trip.id, 1)
     events = stream_reply(turn, rig.deps)

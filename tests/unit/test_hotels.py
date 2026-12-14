@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from domain.hotels import MAX_HOTEL_CARDS, HotelCard, hotel_cards_out
+from domain.booking import MAX_HOTEL_CARDS, HotelCard, hotel_cards_out
 
 
 def hotel(name: str, source_id: int, price: str | None = None) -> HotelCard:

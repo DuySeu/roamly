@@ -8,7 +8,7 @@ from decimal import Decimal
 from core.prompts import plan_editor_prompt
 from db.repositories.messages import MessageRow
 from domain.plan import Plan, PlanItem
-from domain.plan_edit import EditRejected, PlanEdit, apply_edit
+from domain.plan_edit import EditRejected, EditScope, PlanEdit, apply_edit
 from domain.plan_rules import check_plan
 from domain.trip_request import TripRequest
 from models.model_router import CallContext, JsonResult, ModelRouter, call_json, compact_schema
@@ -16,7 +16,7 @@ from orchestration.state_manager import message_for_model
 
 HISTORY_MESSAGES = 10
 # Fields set by code that the model must not see in the schema
-HIDDEN_FIELDS = {"PlanItem": {"option_id"}, "TransportOption": {"id"}, "Accommodation": {"id"}}
+HIDDEN_FIELDS = {"PlanItem": {"option_id"}}
 LANGUAGE_NAMES = {"en": "English", "vi": "Vietnamese"}
 
 
@@ -42,14 +42,55 @@ def _item_line(item: PlanItem) -> str:
     )
 
 
+# The currencies line: VND, and the local one with its rate
+def _currencies_line(plan: Plan) -> str:
+    local = plan.currencies.local
+    if not local:
+        return "currencies: VND"
+    return f"currencies: VND, local {local} (1 {local} = {plan.currencies.local_to_home_rate} VND)"
+
+
+# One line per checklist entry, with its id
+def _checklist_lines(plan: Plan) -> list[str]:
+    return [
+        f"  {c.id} [{'x' if c.done else ' '}] {c.label} "
+        f"({c.category}, {_amount(c.price_per_person)} {c.price_currency})"
+        for c in plan.checklist
+    ]
+
+
+# The part of the plan an edit may touch: its days in full with ids, the other days as titles only
+# so nothing is repeated, and the tickets and stay the days are planned around
+def compact_days(plan: Plan, scope: EditScope) -> str:
+    lines = [_currencies_line(plan), "days you may change:"]
+    for day in plan.days:
+        if day.date not in scope.days:
+            continue
+        lines.append(f"day {day.date.isoformat()}: {day.theme}")
+        if day.weather:
+            w = day.weather
+            lines.append(f"  weather: {w.summary}, {w.temp_min_c:g} to {w.temp_max_c:g} C")
+        lines += [_item_line(item) for item in day.items] or ["  (empty)"]
+    lines.append("other days, for context only:")
+    lines += [
+        f"  {day.date.isoformat()}: {', '.join(i.title for i in day.items) or '(empty)'}"
+        for day in plan.days
+        if day.date not in scope.days
+    ]
+    lines += [
+        f"{o.leg}: {o.mode}, {o.summary}, depart {o.depart}"
+        for o in plan.transport_options
+        if o.chosen
+    ]
+    lines += [f"stay: {a.name} ({a.area})" for a in plan.accommodation if a.chosen]
+    if scope.checklist:
+        lines += ["checklist:", *_checklist_lines(plan)]
+    return "\n".join(lines)
+
+
 # The plan as text, one line per item, option, stay and checklist entry, each with its id
 def compact_plan(plan: Plan) -> str:
-    local = plan.currencies.local
-    rate = plan.currencies.local_to_home_rate
-    lines = [f"title: {plan.title}"]
-    lines.append(
-        f"currencies: VND, local {local} (1 {local} = {rate} VND)" if local else "currencies: VND"
-    )
+    lines = [f"title: {plan.title}", _currencies_line(plan)]
     for day in plan.days:
         lines.append(f"day {day.date.isoformat()}: {day.theme}")
         lines += [_item_line(item) for item in day.items]
@@ -66,12 +107,7 @@ def compact_plan(plan: Plan) -> str:
             f"  {a.id}{mark}: {a.name} ({a.area}) {a.check_in.isoformat()} to "
             f"{a.check_out.isoformat()} | {price} per night x {a.rooms} rooms"
         )
-    lines.append("checklist:")
-    for c in plan.checklist:
-        box = "x" if c.done else " "
-        price = f"{_amount(c.price_per_person)} {c.price_currency}"
-        lines.append(f"  {c.id} [{box}] {c.label} ({c.category}, {price})")
-    lines.append("tips:")
+    lines += ["checklist:", *_checklist_lines(plan), "tips:"]
     lines += [f"  {tip}" for tip in plan.tips]
     return "\n".join(lines)
 
@@ -96,11 +132,12 @@ def _request_text(request: TripRequest) -> str:
     )
 
 
-# Ask for an edit; it is applied to a copy and rule-checked, and a bad one gets one repair round
+# Ask for an edit of the days in scope; it is applied to a copy and rule-checked, and a bad one gets one repair round
 def propose_edit(
     router: ModelRouter,
     request: TripRequest,
     plan: Plan,
+    scope: EditScope,
     history: Sequence[MessageRow],
     message: str,
     ctx: CallContext,
@@ -112,20 +149,18 @@ def propose_edit(
     turns = "\n".join(f"{m.role}: {message_for_model(m)}" for m in history[-HISTORY_MESSAGES:])
     parts = [
         f"<trip>\n{_request_text(request)}\n</trip>",
-        f"<plan>\n{compact_plan(plan)}\n</plan>",
+        f"<plan>\n{compact_days(plan, scope)}\n</plan>",
         f"<conversation>\n{turns}\n</conversation>" if turns else "",
         f"<request>\n{message}\n</request>",
     ]
     content = "\n\n".join(p for p in parts if p)
 
-    # Edit errors, or the rule errors of the edited plan; a re-plan request is not checked here
+    # Edit errors, or the rule errors of the edited plan
     def check(edit: PlanEdit) -> list[str]:
         try:
-            result = apply_edit(plan, edit, request)
+            result = apply_edit(plan, edit, request, scope)
         except EditRejected as rejected:
             return rejected.errors
-        if result.request_changes is not None:
-            return []
         # Source ids are cleaned by check_plan, not errors, so an empty set is enough here
         return check_plan(result.plan, request, frozenset()).errors
 

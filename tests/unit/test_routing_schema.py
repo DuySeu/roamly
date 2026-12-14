@@ -8,7 +8,16 @@ from typing import Any, Literal
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from orchestration.routing_schema import AgentSpec, NoParams, describe_params, parse_output
+from orchestration.routing_schema import (
+    AgentSpec,
+    CallsParams,
+    FunctionSpec,
+    NoParams,
+    clean_calls,
+    describe_functions,
+    describe_params,
+    parse_output,
+)
 
 
 class StayParams(BaseModel):
@@ -86,3 +95,62 @@ def test_describe_params_lists_alias_kind_and_description():
 
 def test_describe_params_of_no_params_is_none():
     assert describe_params(NoParams) == "none"
+
+
+class Travelers(BaseModel):
+    travelers: int | None = Field(default=None, ge=1, le=50)
+
+
+class Days(BaseModel):
+    days: tuple[int, ...] = ()
+
+
+FUNCTIONS = (
+    FunctionSpec(name="set_travelers", description="New head count", params=Travelers),
+    FunctionSpec(name="edit_days", description="Rewrite days", params=Days),
+    FunctionSpec(name="edit_checklist", description="Change the checklist"),
+)
+
+
+def test_clean_calls_keeps_good_calls_and_drops_bad_ones():
+    raw = [
+        {"name": "set_travelers", "params": {"travelers": 3, "color": "red"}},
+        {"name": "set_travelers", "params": {"travelers": 0}},
+        {"name": "drop_table", "params": {}},
+        {"name": "edit_checklist"},
+        "junk",
+    ]
+    kept, dropped = clean_calls(FUNCTIONS, raw, "p")
+    assert kept == [
+        {"name": "set_travelers", "params": {"travelers": 3}},
+        {"name": "edit_checklist", "params": {}},
+    ]
+    # color, travelers 0, its now empty call, drop_table, junk
+    assert len(dropped) == 5
+
+
+def test_calls_that_are_not_a_list_become_empty():
+    assert clean_calls(FUNCTIONS, "set_travelers", "p")[0] == []
+
+
+@pytest.mark.parametrize("params", [{"days": []}, {"days": None}, {}, "x"])
+def test_call_without_any_value_is_dropped(params: Any):
+    assert clean_calls(FUNCTIONS, [{"name": "edit_days", "params": params}], "p")[0] == []
+
+
+def test_describe_functions_lists_each_with_its_params():
+    assert describe_functions(FUNCTIONS[:2]) == (
+        "    - set_travelers: New head count\n      params: travelers (number)\n"
+        "    - edit_days: Rewrite days\n      params: days (list of number)"
+    )
+
+
+def test_parse_output_cleans_calls_of_an_agent_with_functions():
+    catalog = [
+        AgentSpec(name="edit_plan", description="d", params=CallsParams, functions=FUNCTIONS)
+    ]
+    good = {"name": "set_travelers", "params": {"travelers": 3}}
+    params = {"calls": [good, {"name": "drop_table"}]}
+    output, errors = parse_output(route_json("edit_plan", params=params), catalog)
+    assert errors == [] and output is not None
+    assert output.steps[0].params == {"calls": [good]}

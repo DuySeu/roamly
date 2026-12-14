@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -13,6 +12,7 @@ from zoneinfo import ZoneInfo
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from domain.currency import local_currency_for
+from utils.text import clean_text
 
 VIETNAM_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 MAX_TRIP_DAYS = 30
@@ -22,8 +22,6 @@ NOTES_MAX_LEN = 2000
 VIETNAMESE_LETTER = re.compile(
     r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]", re.IGNORECASE
 )
-# Control characters kept in free text: line breaks and tabs from a textarea
-KEPT_CONTROLS = {"\n", "\t"}
 
 TravelStyle = Literal[
     "relax", "adventure", "culture", "food", "nature", "nightlife", "shopping", "luxury", "budget"
@@ -33,18 +31,6 @@ TransportMode = Literal[LegMode, "walk"]
 LocalMode = Literal["walk", "motorbike", "car", "bus"]
 Language = Literal["en", "vi"]
 BudgetScope = Literal["per_person", "total"]
-
-
-# NFC-normalize, drop control characters, trim; raise if longer than max_len
-def clean_text(value: str, max_len: int) -> str:
-    normalized = unicodedata.normalize("NFC", value)
-    kept = "".join(
-        ch for ch in normalized if ch in KEPT_CONTROLS or unicodedata.category(ch) != "Cc"
-    )
-    cleaned = kept.strip()
-    if len(cleaned) > max_len:
-        raise ValueError(f"must be at most {max_len} characters")
-    return cleaned
 
 
 # "vi" when the text has a Vietnamese letter, else "en".
@@ -149,7 +135,14 @@ class TripRequest(BaseModel):
 
 
 ProblemCode = Literal[
-    "start_in_past", "end_before_start", "too_long", "same_day_stay", "country_unsupported"
+    "start_in_past",
+    "end_before_start",
+    "too_long",
+    "same_day_stay",
+    "country_unsupported",
+    "no_such_day",
+    "all_days_removed",
+    "no_stay",
 ]
 
 

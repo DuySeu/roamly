@@ -12,7 +12,8 @@ from db.repositories.conversations import ConversationRow
 from db.repositories.messages import MessageRow
 from domain.booking import BookingDates
 from domain.discovery import RequestDraft, merge_draft
-from domain.trip_request import PlaceText, clean_text
+from domain.trip_request import PlaceText
+from utils.text import clean_text
 
 MAX_MESSAGE_CHARS = 4000
 MAX_TITLE_CHARS = 80

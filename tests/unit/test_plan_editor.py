@@ -2,15 +2,15 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import uuid4
 
 from core.constants import ModelId
 from db.repositories.messages import MessageRow
-from domain.plan_edit import UpdateRequest
+from domain.plan_edit import EditScope
 from models.model_router import CallContext, ModelRouter
-from planning.plan_editor import LANGUAGE_NAMES, compact_plan, propose_edit
+from planning.plan_editor import LANGUAGE_NAMES, compact_days, compact_plan, propose_edit
 from tests.fakes import FakeProvider, FakeSink
 from tests.fixtures.builders import bangkok_plan, dalat_plan, dalat_request
 
@@ -18,6 +18,8 @@ MODEL = ModelId.LING_3_2_FLASH
 PLAN = dalat_plan()
 REQ = dalat_request()
 CTX = CallContext()
+DAY1 = EditScope(days=frozenset({date(2026, 12, 20)}))
+DAY2 = EditScope(days=frozenset({date(2026, 12, 21)}))
 
 
 # A router whose only model answers from the provider
@@ -54,7 +56,7 @@ BACKWARDS_ITEM = answer(
 
 def test_valid_edit_is_returned_after_one_call():
     provider = FakeProvider([GOOD])
-    result = propose_edit(make_router(provider), REQ, PLAN, [], "rename it_3", CTX)
+    result = propose_edit(make_router(provider), REQ, PLAN, DAY1, [], "rename it_3", CTX)
     assert result.value.ops[0].op == "update_item"
     assert result.value.explanation == "Done."
     assert len(provider.calls) == 1
@@ -62,7 +64,7 @@ def test_valid_edit_is_returned_after_one_call():
 
 def test_edit_with_unknown_id_is_repaired_once():
     provider = FakeProvider([UNKNOWN_ID, GOOD])
-    result = propose_edit(make_router(provider), REQ, PLAN, [], "drop it_999", CTX)
+    result = propose_edit(make_router(provider), REQ, PLAN, DAY1, [], "drop it_999", CTX)
     assert result.value.ops[0].op == "update_item"
     assert len(provider.calls) == 2
     assert "unknown item id it_999" in provider.calls[1][0][-1]["content"]
@@ -70,17 +72,35 @@ def test_edit_with_unknown_id_is_repaired_once():
 
 def test_edit_that_breaks_plan_rules_is_repaired_once():
     provider = FakeProvider([BACKWARDS_ITEM, GOOD])
-    result = propose_edit(make_router(provider), REQ, PLAN, [], "add late tea", CTX)
+    result = propose_edit(make_router(provider), REQ, PLAN, DAY1, [], "add late tea", CTX)
     assert result.value.ops[0].op == "update_item"
     assert "ends before it starts" in provider.calls[1][0][-1]["content"]
 
 
-def test_request_change_edit_is_not_rule_checked_against_the_old_plan():
-    change = answer({"op": "update_request", "changes": {"travelers": 3}})
-    provider = FakeProvider([change])
-    result = propose_edit(make_router(provider), REQ, PLAN, [], "we are 3 now", CTX)
-    assert isinstance(result.value.ops[0], UpdateRequest)
-    assert len(provider.calls) == 1
+def test_edit_of_another_day_is_repaired_once():
+    provider = FakeProvider([GOOD, answer({"op": "remove_item", "item_id": "it_7"})])
+    result = propose_edit(make_router(provider), REQ, PLAN, DAY2, [], "drop lunch", CTX)
+    assert result.value.ops[0].op == "remove_item"
+    assert "2026-12-20 is not a day you may change" in provider.calls[1][0][-1]["content"]
+
+
+def test_only_the_days_in_scope_are_shown_in_full():
+    text = compact_days(PLAN, DAY2)
+    ids = re.findall(r"\bit_\d+\b", text)
+    assert ids == ["it_5", "it_6", "it_7", "it_8", "it_9"]
+    assert "Mát, có mưa rào nhẹ" in text
+    assert "Chợ đêm Đà Lạt" in text
+    assert "Khách sạn Mây Đà Lạt" in text and "Pine Hill" not in text
+    assert "checklist:" not in text
+    assert "ck_1" in compact_days(PLAN, EditScope(days=frozenset(), checklist=True))
+
+
+def test_model_cannot_see_operations_on_tickets_stays_or_the_request():
+    provider = FakeProvider([GOOD])
+    propose_edit(make_router(provider), REQ, PLAN, DAY1, [], "rename it_3", CTX)
+    system = provider.calls[0][1]
+    for op in ("transport_option", "set_accommodation", "update_request"):
+        assert op not in system
 
 
 def test_compact_plan_shows_every_item_and_option_id():
@@ -98,7 +118,7 @@ def test_prompt_holds_plan_history_and_request_as_data():
         MessageRow(uuid4(), uuid4(), "user", "earlier question", None, None, datetime.now(UTC))
     ]
     provider = FakeProvider([GOOD])
-    propose_edit(make_router(provider), REQ, PLAN, history, "make dinner cheaper", CTX)
+    propose_edit(make_router(provider), REQ, PLAN, DAY1, history, "make dinner cheaper", CTX)
     messages, system = provider.calls[0]
     content = messages[0]["content"]
     assert "<plan>" in content and "user: earlier question" in content
@@ -114,7 +134,7 @@ def test_compact_plan_lists_tips():
 
 def test_explanation_follows_the_request_and_items_follow_the_trip():
     provider = FakeProvider([GOOD])
-    propose_edit(make_router(provider), REQ, PLAN, [], "đổi khách sạn", CTX)
+    propose_edit(make_router(provider), REQ, PLAN, DAY1, [], "đổi khách sạn", CTX)
     _, system = provider.calls[0]
     assert f"Write item text in {LANGUAGE_NAMES[REQ.language]}, the language of the plan." in system
     assert "Write the explanation in the language of <request>" in system

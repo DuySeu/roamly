@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from domain.flights import MAX_FLIGHT_CARDS, FlightCard, flight_cards_out
+from domain.booking import MAX_FLIGHT_CARDS, FlightCard, flight_cards_out
 
 
 def card(carrier: str, source_id: int, price: str | None = None) -> FlightCard:

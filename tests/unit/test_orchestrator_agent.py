@@ -10,7 +10,7 @@ from agents.orchestrator_agent import OrchestratorAgent
 from core.constants import ModelId
 from models.llm_factory import ProviderCallError
 from models.model_router import CallContext, ModelRouter
-from orchestration.routing_schema import AgentSpec
+from orchestration.routing_schema import AgentSpec, CallsParams, FunctionSpec
 from tests.fakes import FakeProvider, FakeSink
 
 MODEL_A = ModelId.LING_3_2_FLASH
@@ -105,3 +105,28 @@ def test_prompt_lists_each_agent_with_its_params():
     system_prompt = provider.calls[0][1]
     assert "- advice: travel advice\n  params: none\n" in system_prompt
     assert "- hotel_search: hotels\n  params: place (text): where to stay\n" in system_prompt
+
+
+def test_route_sends_the_open_trip_after_today():
+    provider = FakeProvider([route_json("advice")])
+    router, _ = make_router(provider)
+    trip = "2026-12-20 to 2026-12-23, 4 travelers"
+    OrchestratorAgent(router).route(
+        MESSAGES, CATALOG, CallContext(), today=date(2026, 12, 1), trip=trip
+    )
+    content = provider.calls[0][0][-1]["content"]
+    assert content.startswith(f"<today>\n2026-12-01\n</today>\n<trip>\n{trip}\n</trip>\n")
+
+
+def test_prompt_lists_the_functions_of_an_agent():
+    function = FunctionSpec(name="edit_checklist", description="Change the checklist")
+    spec = AgentSpec(
+        name="edit_plan", description="edits", params=CallsParams, functions=(function,)
+    )
+    provider = FakeProvider([route_json("advice")])
+    router, _ = make_router(provider)
+    OrchestratorAgent(router).route(MESSAGES, [*CATALOG, spec], CallContext())
+    assert (
+        "- edit_plan: edits\n  functions, for calls:\n"
+        "    - edit_checklist: Change the checklist\n      params: none\n"
+    ) in provider.calls[0][1]

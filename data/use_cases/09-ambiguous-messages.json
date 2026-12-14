@@ -1,0 +1,74 @@
+{
+  "id": "09-ambiguous-messages",
+  "title": "Câu hỏi không rõ ý",
+  "story": "Là người nhắn vội, tôi muốn app hỏi lại hoặc hướng dẫn thay vì làm bừa.",
+  "start": {
+    "page": "chat"
+  },
+  "steps": [
+    {
+      "send": "cái đó thì sao",
+      "expect": {
+        "saved": {
+          "intent": "advice",
+          "metadata": {
+            "clarify": true
+          }
+        },
+        "see": [
+          "một câu hỏi lại"
+        ]
+      }
+    },
+    {
+      "send": "ý mình là khách sạn ở Hội An",
+      "expect": {
+        "saved": {
+          "intent": "booking_search",
+          "metadata": {
+            "kind": "hotel",
+            "status": "need_dates"
+          }
+        },
+        "see": [
+          "thẻ chọn ngày điền sẵn Hội An"
+        ]
+      }
+    },
+    {
+      "send": "Tìm vé máy bay Hà Nội đi Phú Quốc và khách sạn 3 sao ở đó",
+      "expect": {
+        "saved": {
+          "intent": "booking_search"
+        },
+        "see": [
+          "một trong hai việc được làm"
+        ]
+      },
+      "why": "Mỗi tin nhắn chỉ chạy một flow"
+    },
+    {
+      "send": "Bỏ hoạt động buổi chiều ngày 2 đi",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "see": [
+          "\"Hãy mở chuyến đi bạn muốn thay đổi rồi nhắn lại cho mình nhé.\""
+        ]
+      }
+    },
+    {
+      "send": "Cảm ơn nhé",
+      "expect": {
+        "saved": {
+          "intent": "advice",
+          "metadata": null
+        },
+        "see": [
+          "một câu đáp ngắn"
+        ]
+      }
+    }
+  ]
+}

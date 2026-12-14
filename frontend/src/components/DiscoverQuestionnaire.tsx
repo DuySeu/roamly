@@ -8,7 +8,7 @@ import { errorKey } from "../i18n/errorKey.ts";
 import { type MessageKey, type Translate, useLanguage, useT } from "../i18n/LanguageProvider.tsx";
 import { BANNER, BUTTON, CARD, CHECKBOX_CHIP, CHIP, FIELD, INPUT, LABEL, TEXTAREA, TITLE } from "../styles/recipes.ts";
 
-// The button ids of each step, as the server knows them (src/domain/questionnaire.py OPTIONS)
+// The button ids of each step, as the server knows them (src/domain/discovery.py OPTIONS)
 const STYLES = ["relax", "adventure", "culture", "food", "nature", "nightlife", "shopping"] as const;
 const OPTIONS = [
   [],

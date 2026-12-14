@@ -1,10 +1,12 @@
-"""Edits to a plan as a short list of operations, validated and applied by code."""
+"""Edits to a plan as a short list of operations, validated and applied by code, and the day a message
+means when it only names a place."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -25,7 +27,11 @@ from domain.plan import (
     next_id,
     transport_item,
 )
-from domain.trip_request import Language, PlaceText, TransportMode, TripRequest
+from domain.trip_request import TransportMode, TripRequest
+from utils.text import fold_place
+
+# Words a message must share with an item's name to mean its day
+MIN_SHARED_WORDS = 2
 
 MAX_OPS = 20
 
@@ -70,15 +76,6 @@ class ItemChanges(_Frozen):
     source_id: int | None = None
     status: ItemStatus | None = None
     note: str | None = None
-
-
-# Trip request fields the chat may change; a new request needs a new plan
-class RequestChanges(_Frozen):
-    start_date: date | None = None
-    end_date: date | None = None
-    travelers: int | None = Field(default=None, ge=1, le=50)
-    origin: PlaceText | None = None
-    language: Language | None = None
 
 
 class AddItem(_Frozen):
@@ -161,11 +158,6 @@ class UpdateChecklist(_Frozen):
     items: tuple[ChecklistItem, ...]
 
 
-class UpdateRequest(_Frozen):
-    op: Literal["update_request"]
-    changes: RequestChanges
-
-
 EditOp = Annotated[
     AddItem
     | UpdateItem
@@ -176,15 +168,19 @@ EditOp = Annotated[
     | UpdateTransportOption
     | AddTransportOption
     | ReplaceDay
-    | UpdateChecklist
-    | UpdateRequest,
+    | UpdateChecklist,
+    Field(discriminator="op"),
+]
+# The operations the model may send; tickets and stays are changed by domain.trip_edits only
+DayOp = Annotated[
+    AddItem | UpdateItem | RemoveItem | MoveItem | ReplaceDay | UpdateChecklist,
     Field(discriminator="op"),
 ]
 
 
 # What the model asks for: 1 to 20 operations and a short explanation for the visitor
 class PlanEdit(_Frozen):
-    ops: tuple[EditOp, ...] = Field(min_length=1, max_length=MAX_OPS)
+    ops: tuple[DayOp, ...] = Field(min_length=1, max_length=MAX_OPS)
     explanation: str
 
 
@@ -199,6 +195,9 @@ ChangeKind = Literal[
     "replace_day",
     "update_checklist",
     "update_request",
+    "set_travelers",
+    "set_dates",
+    "remove_days",
 ]
 
 
@@ -211,33 +210,47 @@ class Change:
     leg: Leg | None = None
     count: int = 0
     fields: tuple[str, ...] = ()
+    old: int = 0
+    rooms: int = 0
+    until: date | None = None
 
 
-# The edited plan, request changes for a re-plan, and one change per operation
+# A price that outlived the thing it was for, so the reply can ask for the new one; 0 is no price
+@dataclass(frozen=True)
+class KeptPrice:
+    title: str
+    amount: Decimal
+    currency: str
+    unit: Literal["person", "night"]
+
+
+# What an edit may touch: these days, the checklist or not, and the days it may not leave empty
+@dataclass(frozen=True)
+class EditScope:
+    days: frozenset[date]
+    checklist: bool = False
+    must_fill: frozenset[date] = frozenset()
+
+
+# The edited plan, one change per operation, and the prices kept for a replaced place
 @dataclass(frozen=True)
 class EditResult:
     plan: Plan
-    request_changes: RequestChanges | None
     changed: list[Change]
+    kept_prices: tuple[KeptPrice, ...] = ()
 
 
-# Apply the edit to a copy of the plan; raise EditRejected with every problem found
-def apply_edit(plan: Plan, edit: PlanEdit, request: TripRequest) -> EditResult:
-    requests = [op for op in edit.ops if isinstance(op, UpdateRequest)]
-    if requests:
-        if len(edit.ops) > 1:
-            raise EditRejected(["update_request must be the only operation in an edit"])
-        changes = requests[0].changes
-        fields = sorted(changes.model_dump(exclude_none=True))
-        if not fields:
-            raise EditRejected(["update_request changes nothing"])
-        return EditResult(plan, changes, [Change("update_request", fields=tuple(fields))])
-
+# Apply the edit to a copy of the plan; raise EditRejected with every problem found, such as an
+# operation outside the scope
+def apply_edit(plan: Plan, edit: PlanEdit, request: TripRequest, scope: EditScope) -> EditResult:
     errors: list[str] = []
     changed: list[Change] = []
+    kept: list[KeptPrice] = []
     for op in edit.ops:
         try:
-            plan, change = _apply_op(plan, op, request)
+            _check_scope(plan, op, scope)
+            before = plan
+            plan, change = apply_op(plan, op, request)
         except EditRejected as rejected:
             errors += rejected.errors
         except ValidationError as invalid:
@@ -247,18 +260,30 @@ def apply_edit(plan: Plan, edit: PlanEdit, request: TripRequest) -> EditResult:
             ]
         else:
             changed.append(change)
+            if isinstance(op, UpdateItem):
+                day, pos = _find_item(before, op.item_id, op.op)
+                old, new = before.days[day].items[pos], plan.days[day].items[pos]
+                if _takes_old_price(old, op.changes) and old.price_per_person > 0:
+                    kept.append(
+                        KeptPrice(new.title, new.price_per_person, new.price_currency, "person")
+                    )
+    errors += [
+        f"days: {day.date.isoformat()} is empty, add at least one item"
+        for day in plan.days
+        if day.date in scope.must_fill and all(i.option_id for i in day.items)
+    ]
     if errors:
         raise EditRejected(errors)
-    return EditResult(assign_ids(plan), None, changed)
+    return EditResult(assign_ids(plan), changed, tuple(kept))
 
 
 # Apply one operation and describe it
-def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, Change]:
+def apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, Change]:
     match op:
         case AddItem():
             day = _day_index(plan, request, op.date, op.op)
             item = op.item.model_copy(update={"id": next_id(plan, "it"), "option_id": None})
-            plan = _set_items(plan, day, _insert_sorted(plan.days[day].items, item))
+            plan = _set_items(plan, day, insert_sorted(plan.days[day].items, item))
             return plan, Change("add_item", title=item.title, day=op.date)
 
         case UpdateItem():
@@ -268,10 +293,16 @@ def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, Chang
             if old.option_id and not LINKED_ITEM_FIELDS.isdisjoint(fields):
                 raise EditRejected(
                     [
-                        f"update_item: {old.id} stands for transport option {old.option_id}, "
-                        "use update_transport_option to change it"
+                        f"update_item: {old.id} stands for a ticket, its time and price "
+                        "cannot change here"
                     ]
                 )
+            # Another place in the same slot keeps the old price, which no source backs any more
+            if _takes_old_price(old, op.changes):
+                fields |= {"price_basis": "estimate", "source_id": None}
+            # The visitor speaks in VND unless the model names a currency, and is the only source
+            if op.changes.price_per_person is not None and op.changes.price_basis == "visitor":
+                fields = {"price_currency": "VND", **fields, "source_id": None}
             new = PlanItem.model_validate({**old.model_dump(), **fields})
             return _swap_item(plan, day, pos, new), Change("update_item", title=new.title)
 
@@ -280,10 +311,7 @@ def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, Chang
             old = plan.days[day].items[pos]
             if old.option_id:
                 raise EditRejected(
-                    [
-                        f"remove_item: {old.id} stands for transport option {old.option_id}, "
-                        "choose another option instead"
-                    ]
+                    [f"remove_item: {old.id} stands for a ticket, leave it in place"]
                 )
             plan = _set_items(plan, day, _without(plan.days[day].items, pos))
             return plan, Change("remove_item", title=old.title)
@@ -297,7 +325,7 @@ def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, Chang
             }
             item = PlanItem.model_validate({**item.model_dump(), **times})
             plan = _set_items(plan, day, _without(plan.days[day].items, pos))
-            plan = _set_items(plan, target, _insert_sorted(plan.days[target].items, item))
+            plan = _set_items(plan, target, insert_sorted(plan.days[target].items, item))
             return plan, Change("move_item", title=item.title, day=op.date)
 
         case SetAccommodation():
@@ -328,8 +356,29 @@ def _apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, Chang
             plan = plan.model_copy(update={"checklist": entries})
             return plan, Change("update_checklist", count=len(entries))
 
-        case UpdateRequest():
-            raise EditRejected(["update_request must be the only operation in an edit"])
+
+# Reject an operation that touches a day or the checklist outside the scope
+def _check_scope(plan: Plan, op: DayOp, scope: EditScope) -> None:
+    if isinstance(op, UpdateChecklist):
+        if not scope.checklist:
+            raise EditRejected(["update_checklist: the checklist is not part of this request"])
+        return
+    touched = [op.date] if isinstance(op, AddItem | MoveItem | ReplaceDay) else []
+    if isinstance(op, UpdateItem | RemoveItem | MoveItem):
+        touched.append(plan.days[_find_item(plan, op.item_id, op.op)[0]].date)
+    outside = [when for when in touched if when not in scope.days]
+    if outside:
+        raise EditRejected(
+            [f"{op.op}: {when.isoformat()} is not a day you may change" for when in outside]
+        )
+
+
+# Whether the changes put another place in an item without saying what it costs
+def _takes_old_price(item: PlanItem, changes: ItemChanges) -> bool:
+    moved = (changes.title or item.title) != item.title or (
+        changes.location is not None and changes.location != item.location
+    )
+    return moved and changes.price_per_person is None and not item.option_id
 
 
 # Index of the plan's day for a date, rejecting dates outside the trip or without a day
@@ -375,7 +424,7 @@ def _swap_item(plan: Plan, day: int, pos: int, item: PlanItem) -> Plan:
 
 
 # Insert an item by start time after equal ones; an item without a start time goes last
-def _insert_sorted(items: tuple[PlanItem, ...], item: PlanItem) -> tuple[PlanItem, ...]:
+def insert_sorted(items: tuple[PlanItem, ...], item: PlanItem) -> tuple[PlanItem, ...]:
     if item.start_time is not None:
         for pos, other in enumerate(items):
             if other.start_time is not None and other.start_time > item.start_time:
@@ -466,6 +515,10 @@ def _choose_option(
         for p, item in enumerate(day.items):
             if item.option_id in others | {option_id}:
                 new = transport_item(option, day.date).model_copy(update={"id": item.id})
+                # The same ticket at another price or time is still the visitor's booking
+                if item.option_id == option_id and item.transport_mode == option.mode:
+                    same = ("status", "note", "location", "getting_there")
+                    new = new.model_copy(update={key: getattr(item, key) for key in same})
                 return _swap_item(plan, d, p, new), change
 
     new = transport_item(option, plan.days[target].date).model_copy(
@@ -484,13 +537,46 @@ def _replace_day(plan: Plan, op: ReplaceDay, request: TripRequest) -> tuple[Plan
     items = _keep_known_ids([i.model_copy(update={"option_id": None}) for i in op.items], known)
     ordered = items
     for item in (i for i in old if i.option_id):
-        if item.start_time is None and _leg_of(plan, item) == "outbound":
+        if item.start_time is None and leg_of(plan, item) == "outbound":
             ordered = (item, *ordered)
         else:
-            ordered = _insert_sorted(ordered, item)
+            ordered = insert_sorted(ordered, item)
     return _set_items(plan, day, ordered), Change("replace_day", day=op.date, count=len(items))
 
 
 # The leg of the option a transport item stands for
-def _leg_of(plan: Plan, item: PlanItem) -> str | None:
+def leg_of(plan: Plan, item: PlanItem) -> Leg | None:
     return next((o.leg for o in plan.transport_options if o.id == item.option_id), None)
+
+
+# The day of the item whose title or place shares the longest run of words with the message; None
+# when nothing matches or the best matches are on different days.
+# ponytail: word runs, no synonyms; the visitor is asked for the day when it finds none
+def find_day(plan: Plan, message: str) -> date | None:
+    said = f" {fold_place(message)} "
+    best, days = 0, set[date]()
+    for day in plan.days:
+        for item in day.items:
+            for name in (item.title, item.location or ""):
+                words = fold_place(name).split()
+                shared = _longest_run(words, said)
+                if shared < min(MIN_SHARED_WORDS, len(words)) or not shared:
+                    continue
+                if shared > best:
+                    best, days = shared, set()
+                if shared == best:
+                    days.add(day.date)
+    return days.pop() if len(days) == 1 else None
+
+
+# The length of the longest run of consecutive words found in the text
+def _longest_run(words: list[str], text: str) -> int:
+    return next(
+        (
+            size
+            for size in range(len(words), 0, -1)
+            for start in range(len(words) - size + 1)
+            if f" {' '.join(words[start : start + size])} " in text
+        ),
+        0,
+    )

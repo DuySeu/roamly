@@ -1,0 +1,109 @@
+{
+  "id": "01-explore-to-create-trip",
+  "title": "Chưa biết đi đâu, từ tìm hiểu đến có plan",
+  "story": "Là người chưa biết đi đâu, tôi muốn nhận gợi ý điểm đến, hỏi thêm về nơi mình thích, rồi có một plan hoàn chỉnh.",
+  "start": {
+    "page": "chat"
+  },
+  "steps": [
+    {
+      "send": "Tôi muốn đi du lịch biển",
+      "expect": {
+        "saved": {
+          "intent": "discover",
+          "metadata": {
+            "kind": "questionnaire"
+          }
+        },
+        "see": [
+          "thẻ \"Vài câu hỏi về chuyến đi\" mở ra, ở bất kỳ câu nào"
+        ]
+      },
+      "why": "Chưa có điểm đến và chưa biết gì về chuyến đi"
+    },
+    {
+      "send": "thôi gợi ý luôn đi, tôi đi 4 người, 5 triệu một người",
+      "expect": {
+        "saved": {
+          "intent": "discover",
+          "metadata": {
+            "kind": "suggestions"
+          }
+        },
+        "see": [
+          "các thẻ điểm đến",
+          "thẻ hỏi nhu cầu đã đóng, không có thẻ hỏi mới"
+        ]
+      },
+      "why": "Gõ trong lúc thẻ hỏi đang mở thì đóng thẻ và gợi ý luôn"
+    },
+    {
+      "send": "Đà Nẵng nghe ổn đấy, ở đó đi lại bằng gì tiện?",
+      "expect": {
+        "saved": {
+          "intent": "advice",
+          "metadata": {
+            "searched": true
+          }
+        },
+        "see": [
+          "câu trả lời về đi lại ở Đà Nẵng, có nguồn"
+        ]
+      },
+      "why": "Đã nêu điểm đến và hỏi về nó là advice"
+    },
+    {
+      "send": "Tạo plan trip Đà Nẵng 3 ngày cho 4 người đi từ Hà Nội, khởi hành {{today+30}}",
+      "expect": {
+        "saved": {
+          "intent": "create_trip",
+          "metadata": {
+            "status": "open"
+          }
+        },
+        "see": [
+          "form điền sẵn: điểm đến Đà Nẵng, xuất phát Hà Nội, 4 người, ngày đi {{today+30}}, ngày về {{today+32}}"
+        ]
+      }
+    },
+    {
+      "fill": {
+        "Phong cách du lịch": "Nghỉ dưỡng, nếu form chưa có phong cách nào"
+      },
+      "expect": {
+        "see": [
+          "form có ít nhất một phong cách"
+        ]
+      },
+      "why": "Form bắt buộc có phong cách, mà cuộc chat có thể chưa nói tới"
+    },
+    {
+      "click": "Tạo kế hoạch",
+      "expect": {
+        "saved": {
+          "intent": "create_trip",
+          "metadata": {
+            "status": "created"
+          }
+        },
+        "see": [
+          "tiến độ tạo plan hiện trong chat"
+        ]
+      }
+    },
+    {
+      "wait": "status của trip vừa tạo là ready hoặc failed",
+      "timeout_s": 900,
+      "expect": {
+        "trip": [
+          "status là ready",
+          "plan có đúng 3 ngày, từ {{today+30}} đến {{today+32}}",
+          "travelers là 4"
+        ],
+        "see": [
+          "nút \"Mở chuyến đi\" mở được trang trip có lịch từng ngày"
+        ]
+      }
+    }
+  ]
+}

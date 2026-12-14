@@ -13,7 +13,6 @@ from domain.trip_request import (
     StayChoice,
     TripRequest,
     budget_total_vnd,
-    clean_text,
     normalize_name,
     today_in_vietnam,
     validate_request,
@@ -108,10 +107,6 @@ def test_request_cleans_text_fields():
 def test_request_dumps_to_json_and_back():
     r = request(notes="line 1\nline 2")
     assert TripRequest.model_validate(r.model_dump(mode="json")) == r
-
-
-def test_clean_text_keeps_line_breaks_and_drops_other_controls():
-    assert clean_text(" a\tb\nc\x07 ", 10) == "a\tb\nc"
 
 
 def test_normalize_name_turns_nfd_into_nfc():

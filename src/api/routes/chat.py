@@ -33,6 +33,7 @@ from orchestration.orchestrator import ChatDeps, stream_reply
 from orchestration.state_manager import ChatTurn, FollowUp, answer_questionnaire, prepare_message
 from research.cache import DbCache
 from research.places import search_places
+from research.weather import weather_for_trip
 
 router = APIRouter()
 
@@ -44,7 +45,7 @@ MAX_TITLE_CHARS = 80
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
 
-# What a chat turn needs, built from the shared services; the search goes through the cache
+# What a chat turn needs, built from the shared services; the searches go through the cache
 def get_chat_deps(deps: Deps) -> ChatDeps:
     cache = DbCache(deps.pool)
     return ChatDeps(
@@ -55,6 +56,9 @@ def get_chat_deps(deps: Deps) -> ChatDeps:
         deps.now,
         lambda q, language: search_places(deps.http, cache, q, language),
         GUARDRAIL_CONFIG,
+        lambda lat, lon, start, end, today: weather_for_trip(
+            deps.http, cache, lat, lon, start, end, today
+        ),
     )
 
 

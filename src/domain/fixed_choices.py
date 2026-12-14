@@ -60,6 +60,18 @@ def _price(
     return Decimal(0), "VND", "estimate"
 
 
+# How an option is named, such as "Xe khách Hà Nội → Đà Lạt", in the trip's language
+def option_summary(leg: Leg, mode: TransportMode, request: TripRequest) -> str:
+    label, place = MODE_LABELS[request.language][mode], request.destination.name
+    match leg:
+        case "outbound":
+            return f"{label} {request.origin} → {place}"
+        case "return":
+            return f"{label} {place} → {request.origin}"
+        case "local":
+            return f"{label} – {place}"
+
+
 # The three chosen options of a request's transport, with the visitor's mode, time and price
 def fixed_transport_options(
     request: TripRequest, estimates: Mapping[Leg, TransportOption]
@@ -67,8 +79,6 @@ def fixed_transport_options(
     transport = request.transport
     if transport is None:
         return ()
-    labels = MODE_LABELS[request.language]
-    place = request.destination.name
     legs: tuple[tuple[Leg, TransportMode, LegChoice | None], ...] = (
         ("outbound", transport.outbound.mode, transport.outbound),
         ("return", transport.return_.mode, transport.return_),
@@ -85,18 +95,11 @@ def fixed_transport_options(
             choice.price_per_person if choice else None,
             (estimate.price_per_person, estimate.price_currency) if estimate else None,
         )
-        match leg:
-            case "outbound":
-                summary = f"{labels[mode]} {request.origin} → {place}"
-            case "return":
-                summary = f"{labels[mode]} {place} → {request.origin}"
-            case _:
-                summary = f"{labels[mode]} – {place}"
         options.append(
             TransportOption(
                 leg=leg,
                 mode=mode,
-                summary=summary,
+                summary=option_summary(leg, mode, request),
                 depart=depart,
                 price_per_person=price,
                 price_currency=currency,

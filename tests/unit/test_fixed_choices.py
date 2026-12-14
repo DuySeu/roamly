@@ -2,7 +2,12 @@ from datetime import date
 from decimal import Decimal
 
 from domain.currency import Currencies
-from domain.fixed_choices import choices_from_plan, fixed_stay, fixed_transport_options
+from domain.fixed_choices import (
+    choices_from_plan,
+    fixed_stay,
+    fixed_transport_options,
+    option_summary,
+)
 from domain.plan import Accommodation, TransportOption
 from tests.fixtures.builders import dalat_fixed_request, dalat_plan, dalat_request
 
@@ -181,3 +186,9 @@ def test_an_invalid_hotel_name_keeps_the_old_stay():
     )
     plan = dalat_plan().model_copy(update={"accommodation": (hotel,)})
     assert choices_from_plan(plan, REQ_FIXED).stay == REQ_FIXED.stay
+
+
+def test_option_summary_names_the_mode_and_the_way():
+    request = dalat_request()
+    assert option_summary("outbound", "bus", request) == "Xe khách Ho Chi Minh City → Đà Lạt"
+    assert option_summary("local", "walk", request) == "Đi bộ – Đà Lạt"

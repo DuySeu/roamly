@@ -182,7 +182,7 @@ Trạng thái trip (`status`): `queued`, `researching`, `planning`, `ready`, `fa
 
 Tạo trip và job tạo plan trong cùng một transaction. API trả về ngay; worker sẽ lấy job và viết plan, client poll `GET /trips/{id}` để xem tiến độ. Code: `src/api/routes/trips.py:23`.
 
-Payload (`CreateTripBody` = `TripRequest` + `user_id` + `message_id` tùy chọn, `src/domain/trip_request.py:111`):
+Payload (`CreateTripBody` = `TripRequest` + `user_id` + `message_id` tùy chọn, `src/domain/trip_request.py:97`):
 
 ```json
 {
@@ -318,7 +318,7 @@ Tải plan hiện tại dưới dạng file Excel dựng từ `data/trip-templat
 
 ### POST /conversations
 
-Bắt đầu hội thoại, có thể mang theo các field của form đã nhập dở. Code: `src/api/routes/chat.py:73`.
+Bắt đầu hội thoại, có thể mang theo các field của form đã nhập dở. Code: `src/api/routes/chat.py:77`.
 
 Payload:
 
@@ -343,7 +343,7 @@ Payload:
 ```
 
 - `user_id`: bắt buộc.
-- `draft`: không bắt buộc. Mọi field đều có thể bỏ trống; ràng buộc giống `POST /trips`, thêm `month` (chuỗi) và `length_days` (1 đến 30). Server chỉ giữ các field có giá trị (`RequestDraft`, `src/domain/discovery.py:33`).
+- `draft`: không bắt buộc. Mọi field đều có thể bỏ trống; ràng buộc giống `POST /trips`, thêm `month` (chuỗi) và `length_days` (1 đến 30). Server chỉ giữ các field có giá trị (`RequestDraft`, `src/domain/discovery.py:36`).
 - `chat_model`: không bắt buộc. Một `id` trong `GET /models`; `null` hoặc bỏ trống là "Auto" (`CHAT_MODEL`).
 
 Output 201, `data` là `ConversationOut`:
@@ -364,7 +364,7 @@ Lỗi: 404 khi không có user; 422 khi draft sai ràng buộc hoặc `chat_mode
 
 ### GET /users/{user_id}/conversations
 
-Danh sách hội thoại của user, hội thoại có hoạt động gần nhất đứng trước. Code: `src/api/routes/chat.py:85`.
+Danh sách hội thoại của user, hội thoại có hoạt động gần nhất đứng trước. Code: `src/api/routes/chat.py:89`.
 
 - Query: `limit` (1 đến 100, mặc định 20), `offset` (mặc định 0).
 - Output 200: `data` là mảng `ConversationOut`, `meta = { total, limit, offset }`.
@@ -372,7 +372,7 @@ Danh sách hội thoại của user, hội thoại có hoạt động gần nh�
 
 ### GET /conversations/{conversation_id}
 
-Hội thoại kèm một trang tin nhắn. Code: `src/api/routes/chat.py:104`.
+Hội thoại kèm một trang tin nhắn. Code: `src/api/routes/chat.py:108`.
 
 - Query: `limit` (1 đến 200, mặc định 50), `offset` (mặc định 0). `meta.total` là tổng số tin nhắn.
 
@@ -408,22 +408,22 @@ Output 200, `data` là `ConversationOut` thêm `messages`:
 | `advice` | `null`; `{"clarify": true}` khi assistant hỏi lại vì chưa rõ câu hỏi; `{"searched": true, "sources": [{"n": 1, "title": "..." \| null, "url": "https://..."}]}` khi câu trả lời dựa trên tìm web (`n` là số `[n]` mà câu trả lời trích, đánh số từ 1, tối đa 5, chỉ url http(s), `[]` khi không tìm thấy gì; tin nhắn cũ có thể chỉ có `{"searched": true}`); `{"blocked": true, "guard": "travel_only" \| "denylist", "category": "off_topic" \| "prompt_injection" \| "harmful" \| "denylist" \| null}` khi guardrail chặn tin nhắn (câu trả lời cố định, không qua orchestrator) |
 | `edit_plan` | `null` |
 | `discover`, thẻ hỏi nhu cầu | `{"kind": "questionnaire", "status": "open" \| "done", "step": 0-6, "answers": {...}, "choices": {...}}`; `content` là `""` |
-| `discover`, gợi ý | `{"kind": "suggestions", "cards": [...]}`, thẻ là `SuggestionCard` (`src/domain/discovery.py:60`) |
+| `discover`, gợi ý | `{"kind": "suggestions", "cards": [...]}`, thẻ là `SuggestionCard` (`src/domain/discovery.py:58`) |
 | `booking_search`, chờ ngày | `{"kind": "hotel" \| "flight", "status": "need_dates" \| "done", "query": "...", "prefill": {...}, "chosen": {...}}`; `content` là câu hỏi ngày. `prefill` là những gì thẻ điền sẵn: vé `{"origin": "...", "destination": "..." \| null, "trip_type": "round_trip" \| "one_way", "dates"?: {"depart": "YYYY-MM-DD", "return": null}}` (`dates` chỉ có khi thẻ mở vì vé khứ hồi thiếu ngày về), khách sạn `{"destination": "..." \| null}`. `chosen` chỉ có khi `done`: những gì lần tìm đã dùng, `{"dates": {...}, "origin": "..." \| null, "destination": "..." \| null}` (khách sạn không có `origin`; `dates` cùng dạng với kết quả). Thẻ lưu trước khi có hai khóa này thì không có chúng; thẻ được mở lại sau lỗi thì bỏ `chosen` |
 | `booking_search`, kết quả | `{"kind": "hotel" \| "flight", "status": "results", "query": "...", "dates": {...}, "cards": [...], "links": [{"site": "...", "url": "..."}]}`; `cards` và `links` có thể rỗng; tin nhắn lưu trước khi có link không có `links` |
 | `create_trip` | `{"status": "open" \| "created" \| "canceled", "draft": {...}, "trip_id": "uuid" \| null}`; `content` là `""` |
 
 - Thẻ hỏi nhu cầu: `step` là bước xa nhất khách đã trả lời (0 khi chưa trả lời bước nào), `answers` là các trường `RequestDraft` đã biết, `choices` ghi id nút khách bấm theo số bước (`null` khi khách nhập tay hoặc bỏ qua). Tin nhắn `ask` cũ (trước migration 0004) có `status = done`, `answers` rỗng và `content` là câu hỏi dạng text.
 - `dates` của kết quả: `{"check_in", "check_out"}` cho khách sạn, `{"depart", "return"}` cho vé (`return` có thể `null`); `null` ở tin nhắn khách sạn cũ trước migration 0004.
-- Thẻ khách sạn (`HotelCard`, `src/domain/hotels.py:25`): `name`, `area`, `stars` (1-5 hoặc `null`), `price_per_night` (số hoặc `null`), `price_currency`, `highlights`, `source_id`, `url`. Thẻ vé (`FlightCard`, `src/domain/flights.py:26`): `carrier`, `mode` (`flight`, `train`, `bus`, `car`, `motorbike`, `boat`), `route`, `duration_text`, `price_from` (số hoặc `null`), `price_currency`, `highlights`, `source_id`, `url`. `url` do server gắn từ nguồn; tối đa 6 thẻ, thẻ có giá đứng trước.
-- Link đặt chỗ (`src/domain/booking_links.py`) do code dựng, không qua model, mỗi link là `{"site", "url"}` mở trang tìm kiếm của site với đúng ngày và số khách, để khách xem giá thật; giá trên thẻ chỉ là giá tham khảo. Số khách lấy từ trip đang mở, rồi `request_draft.travelers`, mặc định 2 (khách sạn) hoặc 1 (vé). Mỗi thẻ khách sạn có thêm `links`: Booking.com và Agoda tìm theo "tên khách sạn, nơi ở". `links` của tin nhắn tìm theo nơi chung: khách sạn là Booking.com và Agoda cho nơi ở; vé là Google Flights cho tuyến và ngày, thêm Skyscanner khi cả hai nơi có sân bay trong bảng mã sân bay Việt Nam. Nơi ở và điểm đến do model đọc ra (`place`, `destination`), không có thì lấy điểm đến của trip đang mở hoặc `request_draft`; vẫn không có thì `links` rỗng.
+- Thẻ khách sạn (`HotelCard`, `src/domain/booking.py:131`): `name`, `area`, `stars` (1-5 hoặc `null`), `price_per_night` (số hoặc `null`), `price_currency`, `highlights`, `source_id`, `url`. Thẻ vé (`FlightCard`, `src/domain/booking.py:166`): `carrier`, `mode` (`flight`, `train`, `bus`, `car`, `motorbike`, `boat`), `route`, `duration_text`, `price_from` (số hoặc `null`), `price_currency`, `highlights`, `source_id`, `url`. `url` do server gắn từ nguồn; tối đa 6 thẻ, thẻ có giá đứng trước.
+- Link đặt chỗ (`src/domain/booking.py`) do code dựng, không qua model, mỗi link là `{"site", "url"}` mở trang tìm kiếm của site với đúng ngày và số khách, để khách xem giá thật; giá trên thẻ chỉ là giá tham khảo. Số khách lấy từ trip đang mở, rồi `request_draft.travelers`, mặc định 2 (khách sạn) hoặc 1 (vé). Mỗi thẻ khách sạn có thêm `links`: Booking.com và Agoda tìm theo "tên khách sạn, nơi ở". `links` của tin nhắn tìm theo nơi chung: khách sạn là Booking.com và Agoda cho nơi ở; vé là Google Flights cho tuyến và ngày, thêm Skyscanner khi cả hai nơi có sân bay trong bảng mã sân bay Việt Nam. Nơi ở và điểm đến do model đọc ra (`place`, `destination`), không có thì lấy điểm đến của trip đang mở hoặc `request_draft`; vẫn không có thì `links` rỗng.
 - Form tạo trip chỉ đi từ `open` sang `created` (qua `POST /trips` với `message_id`) hoặc `canceled` (qua `PATCH` bên dưới).
 
 Lỗi: 404 khi không có hội thoại.
 
 ### PATCH /conversations/{conversation_id}
 
-Đổi tên hội thoại, đổi chat model của hội thoại, hoặc cả hai; `updated_at` giữ nguyên để thứ tự danh sách không đổi. Code: `src/api/routes/chat.py:127`.
+Đổi tên hội thoại, đổi chat model của hội thoại, hoặc cả hai; `updated_at` giữ nguyên để thứ tự danh sách không đổi. Code: `src/api/routes/chat.py:131`.
 
 Payload:
 
@@ -441,7 +441,7 @@ Lỗi: 404 khi không có hội thoại; 422 khi body rỗng, title rỗng hoặ
 
 ### PATCH /conversations/{conversation_id}/messages/{message_id}
 
-Hủy một form tạo trip, hoặc trả lời một bước của thẻ hỏi nhu cầu. Không gọi AI. Code: `src/api/routes/chat.py:143`.
+Hủy một form tạo trip, hoặc trả lời một bước của thẻ hỏi nhu cầu. Không gọi AI. Code: `src/api/routes/chat.py:147`.
 
 Payload hủy form (`metadata.status` từ `open` sang `canceled`, giữ nguyên `draft`):
 
@@ -458,10 +458,10 @@ Payload trả lời thẻ hỏi nhu cầu đang `open`:
 | Field | Bắt buộc | Ràng buộc |
 |---|---|---|
 | `step` | có | 1 đến 6: `styles`, `travelers`, `budget`, `origin`, `when`, `length` |
-| `choice` | không | Id nút của bước (`OPTIONS`, `src/domain/questionnaire.py:58`); bước 1 là mảng id. `null` khi khách nhập tay hoặc bỏ qua |
+| `choice` | không | Id nút của bước (`OPTIONS`, `src/domain/discovery.py:159`); bước 1 là mảng id. `null` khi khách nhập tay hoặc bỏ qua |
 | `answers` | không | Giá trị khách nhập khi `choice` là `null`, chỉ các trường của bước đó: `travel_styles`, `travelers`, `budget_amount`, `origin`, `start_date` (không ở quá khứ), `length_days`. Bước 6 nhận thêm `notes` cạnh một nút |
 
-Server đổi nút sang giá trị (`answer_for`, `src/domain/questionnaire.py:71`), gộp vào `metadata.answers` và `request_draft` của hội thoại, ghi `choices[step]`, và đặt `step` bằng giá trị lớn hơn giữa bước cũ và bước vừa trả lời. `choice` và `answers` cùng rỗng là bỏ qua bước.
+Server đổi nút sang giá trị (`answer_for`, `src/domain/discovery.py:172`), gộp vào `metadata.answers` và `request_draft` của hội thoại, ghi `choices[step]`, và đặt `step` bằng giá trị lớn hơn giữa bước cũ và bước vừa trả lời. `choice` và `answers` cùng rỗng là bỏ qua bước.
 
 Output 200: `data` là `MessageOut` (xem `GET /conversations/{conversation_id}`).
 
@@ -469,7 +469,7 @@ Lỗi: 404 khi không có tin nhắn hoặc tin nhắn không thuộc hội tho�
 
 ### DELETE /conversations/{conversation_id}
 
-Xóa hội thoại và toàn bộ tin nhắn. Code: `src/api/routes/chat.py:173`.
+Xóa hội thoại và toàn bộ tin nhắn. Code: `src/api/routes/chat.py:177`.
 
 - Payload: không có.
 - Output: 204, không có body.
@@ -479,7 +479,7 @@ Xóa hội thoại và toàn bộ tin nhắn. Code: `src/api/routes/chat.py:173`
 
 ### POST /chat
 
-Gửi một tin nhắn vào hội thoại và nhận câu trả lời dạng server-sent events. Nếu có `trip_id`, câu hỏi gắn với trip đang mở và assistant có thể sửa plan của trip đó. Tin nhắn đầu tiên đặt làm tiêu đề hội thoại nếu hội thoại chưa có (80 ký tự đầu). Code: `src/api/routes/chat.py:183`.
+Gửi một tin nhắn vào hội thoại và nhận câu trả lời dạng server-sent events. Nếu có `trip_id`, câu hỏi gắn với trip đang mở và assistant có thể sửa plan của trip đó. Tin nhắn đầu tiên đặt làm tiêu đề hội thoại nếu hội thoại chưa có (80 ký tự đầu). Code: `src/api/routes/chat.py:187`.
 
 Thường thì orchestrator chọn luồng trả lời. Khi có `discover_message_id` hoặc `booking_message_id`, server bỏ qua orchestrator và chạy luồng của thẻ đó: gợi ý điểm đến từ draft hiện có, hoặc tìm khách sạn/vé với ngày khách chọn. Thẻ được đặt `status = done` trước khi trả lời.
 

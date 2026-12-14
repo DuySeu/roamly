@@ -8,8 +8,7 @@ from __future__ import annotations
 
 from agents.base_agent import BaseAgent
 from core.prompts import flight_options_prompt, hotel_options_prompt
-from domain.flights import FlightOptionsReply
-from domain.hotels import HotelOptionsReply
+from domain.booking import FlightOptionsReply, HotelOptionsReply
 from models.model_router import CallContext
 
 

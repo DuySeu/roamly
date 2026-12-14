@@ -59,7 +59,7 @@ def create_trip(
     local_currency: str | None,
 ) -> TripRow:
     params = {
-        **_request_params(request),
+        **request_params(request),
         "user_id": user_id,
         "local_currency": local_currency,
     }
@@ -141,7 +141,7 @@ def save_plan(
     }
     query = QUERIES["save_plan"]
     if request is not None:
-        params = {**params, **_request_params(request)}
+        params = {**params, **request_params(request)}
         query = QUERIES["save_plan_with_request"]
 
     with conn.cursor(row_factory=class_row(TripRow)) as cur:
@@ -153,7 +153,7 @@ def save_plan(
 
 
 # Flatten a TripRequest dict into the trips request columns
-def _request_params(request: Mapping[str, Any]) -> dict[str, Any]:
+def request_params(request: Mapping[str, Any]) -> dict[str, Any]:
     destination = request["destination"]
     return {
         "destination_name": destination["name"],

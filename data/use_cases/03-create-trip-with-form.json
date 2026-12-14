@@ -1,0 +1,70 @@
+{
+  "id": "03-create-trip-with-form",
+  "title": "Tạo trip bằng form và xuất Excel",
+  "story": "Là người đã biết rõ chuyến đi của mình, tôi muốn điền form, nhận plan theo đúng vé và khách sạn đã chọn, rồi tải file Excel.",
+  "start": {
+    "page": "new_trip"
+  },
+  "steps": [
+    {
+      "fill": {
+        "Điểm đến": "Đà Lạt",
+        "Xuất phát từ": "Hà Nội",
+        "Ngày đi": "{{today+30}}",
+        "Ngày về": "{{today+33}}",
+        "Số người": "2",
+        "Phong cách du lịch": "Thiên nhiên, Ẩm thực",
+        "Ngân sách tính cho": "Để AI đề xuất",
+        "Phương tiện": "Đã có phương án",
+        "Chiều đi": "Xe khách, 08:00, 400000 mỗi người",
+        "Chiều về": "Xe khách, 08:00, 400000 mỗi người",
+        "Đi lại tại chỗ": "Xe máy",
+        "Khách sạn": "Đã có khách sạn",
+        "Tên hoặc địa chỉ khách sạn": "Khách sạn TTC Đà Lạt",
+        "Giá mỗi đêm (VND)": "800000"
+      },
+      "expect": {
+        "see": [
+          "mọi ô hiện đúng giá trị đã điền"
+        ]
+      },
+      "why": "Các file 04, 05, 06, 07 và 12 sửa chính trip này"
+    },
+    {
+      "click": "Lên kế hoạch chuyến này",
+      "expect": {
+        "see": [
+          "không có lỗi nào trong form",
+          "trang của trip mở ra",
+          "\"Đang lập kế hoạch\""
+        ]
+      }
+    },
+    {
+      "wait": "status của trip là ready hoặc failed",
+      "timeout_s": 900,
+      "expect": {
+        "trip": [
+          "status là ready",
+          "plan có đúng 4 ngày, từ {{today+30}} đến {{today+33}}",
+          "vé đi và vé về đang chọn là xe khách lúc 08:00, 400000 VND mỗi người",
+          "phương tiện tại chỗ đang chọn là xe máy",
+          "chỗ ở đang chọn là Khách sạn TTC Đà Lạt, 800000 VND mỗi đêm"
+        ],
+        "see": [
+          "lịch từng ngày",
+          "tổng chi phí"
+        ]
+      }
+    },
+    {
+      "click": "Xuất Excel",
+      "expect": {
+        "see": [
+          "một file .xlsx được tải về",
+          "không có thông báo lỗi nào"
+        ]
+      }
+    }
+  ]
+}
