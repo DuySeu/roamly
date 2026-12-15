@@ -21,6 +21,7 @@
   --destructive-foreground: #FFFFFF;
   --warning: #FCEFD2;
   --warning-foreground: #6E4300;
+  --success: #15703A;
   --brand: #F4B740;
   --border: #D2DEDD;
   --input: #748C8C;
@@ -69,6 +70,7 @@
   --destructive-foreground: #2A0905;
   --warning: #3A2A0C;
   --warning-foreground: #F6CF7A;
+  --success: #5DD58C;
   --brand: #F4B740;
   --border: #2A3D3F;
   --input: #577173;
@@ -83,6 +85,7 @@
 }
 
 @theme inline {
+  --color-success: var(--success);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

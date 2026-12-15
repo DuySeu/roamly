@@ -38,14 +38,39 @@ class NoParams(BaseModel):
     model_config = ConfigDict(frozen=True)
 
 
+# One function an agent can run: its name, when to call it, and the flat model of its params
+class FunctionSpec(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: NonEmptyStr
+    description: NonEmptyStr
+    params: type[BaseModel] = NoParams
+
+
+# One call of a function, as the orchestrator wrote it and code cleaned it
+class FunctionCall(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+# The params of an agent that runs functions
+class CallsParams(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    calls: tuple[FunctionCall, ...] = ()
+
+
 # One agent the caller offers for routing; frozen so a validated name cannot be blanked later.
-# params is the flat model its step's params must fit
+# params is the flat model its step's params must fit, or CallsParams when the agent has functions
 class AgentSpec(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     name: NonEmptyStr
     description: NonEmptyStr
     params: type[BaseModel] = NoParams
+    functions: tuple[FunctionSpec, ...] = ()
 
 
 # One unit of work for one agent; params the model wrote that are not an object become {}
@@ -119,12 +144,17 @@ def check_semantics(
     ]
 
     # Keep only the params that fit the agent's model; a dropped one is logged, never an error
-    models = {spec.name: spec.params for spec in catalog}
+    specs = {spec.name: spec for spec in catalog}
     for i, step in enumerate(steps):
-        model = models.get(step.agent)
-        if model is None:
+        spec = specs.get(step.agent)
+        if spec is None:
             continue
-        kept, dropped = clean_params(model, step.params, f"steps[{i}].params", step.agent)
+        path = f"steps[{i}].params"
+        if spec.functions:
+            calls, dropped = clean_calls(spec.functions, step.params.get("calls"), f"{path}.calls")
+            kept: dict[str, Any] = {"calls": calls}
+        else:
+            kept, dropped = clean_params(spec.params, step.params, path, step.agent)
         if dropped:
             logger.info("routing params dropped: %s", "; ".join(dropped))
         steps[i] = step.model_copy(update={"params": kept})
@@ -200,6 +230,42 @@ def clean_params(
             continue
         kept.update(one.model_dump(mode="json", by_alias=True, include={name}))
     return kept, dropped
+
+
+# The calls of known functions with the params that fit, plus a note per dropped part; a call that
+# should carry params but has none left is dropped
+def clean_calls(
+    functions: Sequence[FunctionSpec], raw: Any, path: str
+) -> tuple[list[dict[str, Any]], list[str]]:
+    if not isinstance(raw, list):
+        return [], ([] if raw is None else [f"{path}: not a list"])
+    models = {spec.name: spec.params for spec in functions}
+    kept: list[dict[str, Any]] = []
+    dropped: list[str] = []
+    for i, call in enumerate(raw):
+        name = call.get("name") if isinstance(call, dict) else None
+        if not isinstance(name, str) or name not in models:
+            dropped.append(f"{path}[{i}]: not a known function")
+            continue
+        given = call.get("params")
+        params, bad = clean_params(
+            models[name], given if isinstance(given, dict) else {}, f"{path}[{i}]", name
+        )
+        dropped += bad
+        params = {key: value for key, value in params.items() if value not in (None, [])}
+        if models[name].model_fields and not params:
+            dropped.append(f"{path}[{i}]: {name} has no usable params")
+            continue
+        kept.append({"name": name, "params": params})
+    return kept, dropped
+
+
+# The functions of an agent for the prompt, two lines each
+def describe_functions(functions: Sequence[FunctionSpec]) -> str:
+    return "\n".join(
+        f"    - {spec.name}: {spec.description}\n      params: {describe_params(spec.params)}"
+        for spec in functions
+    )
 
 
 # The params of a model as one line for the prompt: "name (kind): description; ..."

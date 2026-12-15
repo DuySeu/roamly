@@ -17,15 +17,22 @@ from agents.booking_agent import BookingAgent
 from core.exceptions import ResearchFailed
 from db.repositories import conversations, messages, research
 from db.repositories.research import SourceInput, SourceRow
-from domain.booking import BookingDates, BookingKind, dates_errors, dates_from
-from domain.booking_links import flight_links, fold_place, hotel_links
-from domain.flights import flight_cards_out
-from domain.hotels import hotel_cards_out
+from domain.booking import (
+    BookingDates,
+    BookingKind,
+    dates_errors,
+    dates_from,
+    flight_cards_out,
+    flight_links,
+    hotel_cards_out,
+    hotel_links,
+)
 from domain.trip_request import VIETNAMESE_LETTER, PlaceText, today_in_vietnam
 from models.model_router import CallContext
 from orchestration.events import ChatEvent, metadata_event, progress_event, token_events
 from orchestration.prompt_text import build_prompt, localized, sources_text
 from orchestration.state_manager import ChatContext
+from utils.text import fold_place
 
 if TYPE_CHECKING:
     # Imported for annotations only: orchestrator imports this module

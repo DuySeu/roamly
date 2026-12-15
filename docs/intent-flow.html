@@ -160,12 +160,12 @@
     ["hotel", "hotel_search", "BookingAgent.hotels"],
     ["flight", "flight_search", "BookingAgent.flights"],
     ["create", "create_trip", "params, điền form"],
-    ["edit", "edit_plan", "plan_editor, sửa plan"],
+    ["edit", "edit_plan", "hàm SQL + sửa ngày bằng LLM"],
   ];
   AG.forEach(([id, l, s], i) => node("ag-" + id, 760, 70 + i * 92, 200, 62, l, s, "agent"));
   node("llm", 1120, 60, 200, 210, "LLM call", "OpenRouter, theo purpose", "ext");
   node("tavily", 1120, 330, 200, 140, "Tavily", "web search", "ext");
-  node("geo", 1120, 510, 200, 56, "Open-Meteo", "geocoding", "ext");
+  node("geo", 1120, 510, 200, 56, "Open-Meteo", "geocoding, thời tiết", "ext");
   node("resp", 1120, 600, 200, 150, "Response", "SSE: token, thẻ, form, plan", "core");
   node("pg", 1120, 790, 200, 90, "Postgres", "draft, sources, reply, trips, jobs", "db");
   node("worker", 860, 830, 160, 56, "Worker", "lease job, lên plan mới", "db");
@@ -176,7 +176,7 @@
     ["2", "in", "guard", "Guardrail: denylist, rồi LLM judge"],
     ["3", "guard", "llm", "LLM call (guard): lạc đề, injection, độc hại?"],
     ["4", "guard", "orch", "Guardrail cho qua"],
-    ["5", "orch", "llm", "LLM call (orchestrate): chọn flow và trả params cho flow đó (đọc cả today, draft)"],
+    ["5", "orch", "llm", "LLM call (orchestrate): chọn flow và trả params cho flow đó (đọc cả today, trip, draft)"],
     ["6", "orch", agent, "Orchestrator chọn " + N[agent].label + ", chỉ chạy bước đầu"],
   ];
   const STEPS = {
@@ -252,12 +252,12 @@
     edit: [
       ...P("ag-edit"),
       ["7", "ag-edit", "pg", "Postgres: đang re-plan thì trả 409; chưa mở trip thì nhắc mở"],
-      ["8", "ag-edit", "llm", "LLM call (edit_plan, JSON): đề xuất thay đổi"],
-      ["9A", "ag-edit", "pg", "Đổi ngày, số người, nơi đi: tạo job re-plan"],
-      ["10A", "pg", "worker", "Worker: lease job, lên plan mới, ghi vào trip"],
-      ["9B", "ag-edit", "pg", "Sửa item: kiểm tra luật, budget, lưu plan theo plan_revision"],
-      ["11", "ag-edit", "pg", "Postgres: lưu reply edit_plan"],
-      ["12", "ag-edit", "resp", "Response: plan mới + danh sách thay đổi theo ngôn ngữ tin nhắn"],
+      ["8", "ag-edit", "geo", "Chỉ khi đổi ngày đi/về hoặc bỏ ngày: lấy lại thời tiết"],
+      ["9", "ag-edit", "llm", "Chỉ khi sửa lịch hoặc checklist: LLM call (edit_plan, JSON), chỉ sửa các ngày được yêu cầu"],
+      ["10", "ag-edit", "pg", "Một transaction: khóa trip theo plan_revision, chạy hàm SQL của từng thay đổi (số người, phương tiện, chỗ ở, ngày), chốt tổng tiền"],
+      ["11", "pg", "worker", "Chỉ khi đổi nơi đi hoặc ngôn ngữ: worker lease job, lập lại cả plan"],
+      ["12", "ag-edit", "pg", "Postgres: lưu reply edit_plan"],
+      ["13", "ag-edit", "resp", "Response: plan mới, danh sách thay đổi, giá cũ đang giữ, câu hỏi về khoảng trống"],
     ],
     fsuggest: [
       ["1", "in", "ag-discover", "Bấm thẻ: bỏ qua Guardrail và Orchestrator"],

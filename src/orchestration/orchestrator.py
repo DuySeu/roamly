@@ -5,13 +5,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, cast
 
 from psycopg_pool import ConnectionPool
 
 from core.settings import Settings
 from domain.booking import BookingKind
+from domain.plan import Weather
 from domain.trip_request import Language
 from guardrail import Action
 from models.model_router import CallContext, ModelRouter
@@ -28,6 +29,7 @@ from orchestration.flows.create_trip import CreateTripParams
 from orchestration.flows.discover import DiscoverParams
 from orchestration.guard import OFF_TOPIC, check_message
 from orchestration.prompt_text import localized
+from orchestration.routing_schema import CallsParams
 from orchestration.state_manager import (
     ChatTurn,
     Reply,
@@ -53,6 +55,8 @@ class ChatDeps:
     places: Callable[[str, Language], list[Place]]
     # The guardrail config a typed message is checked against before the orchestrator; None skips it
     guardrail_config: Mapping[str, Any] | None = None
+    # The weather of a place for the dates from start to end, given today; for days an edit adds
+    weather: Callable[[float, float, date, date, date], dict[date, Weather]] = lambda *_: {}
 
 
 # Stream the reply: tokens, a plan or metadata event, then done. The assistant message is
@@ -139,7 +143,7 @@ def _dispatch(turn: ChatTurn, deps: ChatDeps, reply: Reply) -> Iterator[ChatEven
     reply.intent = FLOW_INTENT[flow]
     match flow:
         case "edit_plan":
-            yield from edit_plan.run(data, turn, deps, call_ctx)
+            yield from edit_plan.run(data, turn, deps, call_ctx, cast(CallsParams, task.params))
         case "advice":
             yield from advice.run(data, turn, deps, call_ctx, task.text, reply)
         case _:

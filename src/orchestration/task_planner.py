@@ -16,7 +16,8 @@ from models.model_router import CallContext
 from orchestration.flows.booking import FlightParams, HotelParams
 from orchestration.flows.create_trip import CreateTripParams
 from orchestration.flows.discover import DiscoverParams
-from orchestration.routing_schema import AgentSpec, NoParams, RoutingDecision
+from orchestration.flows.edit_plan import EDIT_FUNCTIONS
+from orchestration.routing_schema import AgentSpec, CallsParams, NoParams, RoutingDecision
 from orchestration.state_manager import ChatContext, ChatTurn, message_for_model
 
 if TYPE_CHECKING:
@@ -30,7 +31,8 @@ CATALOG: tuple[AgentSpec, ...] = (
         name="normal_answer",
         description="Greetings, thanks, goodbyes, small talk, questions about what the assistant "
         "can do, and questions about the plan of the open trip that the plan already answers, "
-        'such as "what do we do on day 2?" or "how much does the trip cost?". No web search.',
+        'such as "what do we do on day 2?" or "how much does the trip cost?". Also "no" to an '
+        "offer to add something. No web search.",
     ),
     AgentSpec(
         name="advice",
@@ -77,8 +79,11 @@ CATALOG: tuple[AgentSpec, ...] = (
     ),
     AgentSpec(
         name="edit_plan",
-        description="Change the plan of the open trip: add, move, replace or remove things, "
-        "or change its dates, number of travelers, origin or language.",
+        description="Change the open trip: what happens on its days, its dates, number of "
+        "travelers, tickets, transport, hotel, checklist, origin or language. Also an answer that "
+        "says what to add to an empty or longer day. One step holds every change of the message.",
+        params=CallsParams,
+        functions=EDIT_FUNCTIONS,
     ),
 )
 # The intent saved for each flow; a flow the catalog does not have runs normal_answer
@@ -105,8 +110,8 @@ class Task:
     params: BaseModel
 
 
-# Ask the classifier where the message goes, with the last messages as history, plus today and
-# the conversation's draft so it can fill the params
+# Ask the classifier where the message goes, with the last messages as history, plus today, the
+# open trip and the conversation's draft so it can fill the params
 def classify(
     data: ChatContext, turn: ChatTurn, deps: ChatDeps, call_ctx: CallContext
 ) -> RoutingDecision:
@@ -114,8 +119,12 @@ def classify(
     messages = [*history, {"role": "user", "content": turn.message.content}]
     with deps.pool.connection() as conn:
         draft = conversations.get_conversation(conn, turn.conversation_id).request_draft or {}
+    trip = None
+    if data.plan is not None and data.request is not None:
+        r = data.request
+        trip = f"{r.start_date.isoformat()} to {r.end_date.isoformat()}, {r.travelers} travelers"
     return OrchestratorAgent(deps.router).route(
-        messages, CATALOG, call_ctx, today=today_in_vietnam(deps.now()), draft=draft
+        messages, CATALOG, call_ctx, today=today_in_vietnam(deps.now()), trip=trip, draft=draft
     )
 
 

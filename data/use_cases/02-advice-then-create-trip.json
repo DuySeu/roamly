@@ -1,0 +1,69 @@
+{
+  "id": "02-advice-then-create-trip",
+  "title": "Hỏi tư vấn rồi nhờ lên plan, đổi ý giữa chừng",
+  "story": "Là người đã có điểm đến, tôi muốn hỏi trước, nhờ lên plan, rồi hủy và làm lại với số người khác mà không phải nhắc lại từ đầu.",
+  "start": {
+    "page": "chat"
+  },
+  "steps": [
+    {
+      "send": "Tôi muốn đi Hải Phòng 3 ngày, nên ở khu nào?",
+      "expect": {
+        "saved": {
+          "intent": "advice",
+          "metadata": {
+            "searched": true
+          }
+        },
+        "see": [
+          "câu trả lời về khu vực ở Hải Phòng",
+          "không có form tạo trip"
+        ]
+      },
+      "why": "Muốn đi đâu đó kèm một câu hỏi là advice, không phải create_trip"
+    },
+    {
+      "send": "Vậy lên plan 3 ngày cho 2 người đi từ Hà Nội giúp mình",
+      "expect": {
+        "saved": {
+          "intent": "create_trip",
+          "metadata": {
+            "status": "open"
+          }
+        },
+        "see": [
+          "form điền sẵn Hải Phòng, Hà Nội, 2 người"
+        ]
+      }
+    },
+    {
+      "click": "Hủy",
+      "expect": {
+        "saved": {
+          "intent": "create_trip",
+          "metadata": {
+            "status": "canceled"
+          }
+        },
+        "see": [
+          "\"Đã hủy tạo chuyến đi\""
+        ]
+      }
+    },
+    {
+      "send": "Đổi thành 4 người rồi tạo lại plan giúp mình",
+      "expect": {
+        "saved": {
+          "intent": "create_trip",
+          "metadata": {
+            "status": "open"
+          }
+        },
+        "see": [
+          "form mới có Hải Phòng, Hà Nội, 4 người"
+        ]
+      },
+      "why": "Điểm đến và nơi đi lấy từ những gì đã nói"
+    }
+  ]
+}

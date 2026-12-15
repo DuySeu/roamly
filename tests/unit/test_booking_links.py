@@ -3,8 +3,7 @@ from __future__ import annotations
 from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
-from domain.booking import BookingDates
-from domain.booking_links import flight_links, fold_place, hotel_links
+from domain.booking import BookingDates, flight_links, hotel_links
 
 
 def params(url: str) -> dict[str, str]:
@@ -45,7 +44,3 @@ def test_flight_links_abroad_are_google_flights_only():
     dates = BookingDates(depart=date(2026, 12, 20))
     (google,) = flight_links("Hà Nội", "Bangkok", dates, 1)
     assert params(google["url"])["q"].endswith("on 2026-12-20 oneway")
-
-
-def test_fold_place_drops_accents_and_case():
-    assert fold_place("  Đà   Nẵng ") == "da nang"

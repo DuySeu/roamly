@@ -1,0 +1,123 @@
+{
+  "id": "06-change-trip-dates",
+  "title": "Đổi ngày đi, ngày về",
+  "story": "Là người thay đổi lịch nghỉ, tôi muốn kéo dài, rút ngắn hoặc dời chuyến đi và được hỏi về những ngày còn trống.",
+  "start": {
+    "page": "trip",
+    "trip_from": "03-create-trip-with-form"
+  },
+  "steps": [
+    {
+      "send": "ở thêm 1 ngày",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "end_date muộn hơn 1 ngày, start_date giữ nguyên",
+          "có thêm một ngày cuối, chỉ có vé về",
+          "các ngày cũ giữ nguyên lịch, trừ vé về"
+        ],
+        "see": [
+          "\"Đã đổi:\"",
+          "câu báo ngày mới đang trống và hỏi muốn thêm lịch gì"
+        ]
+      }
+    },
+    {
+      "send": "gợi ý giúp mình",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "ngày cuối có thêm ít nhất một mục",
+          "mọi ngày khác giống hệt trước",
+          "start_date và end_date giữ nguyên"
+        ],
+        "see": [
+          "\"Đã đổi:\""
+        ]
+      },
+      "why": "Trả lời cho câu hỏi về ngày trống ở bước trước"
+    },
+    {
+      "send": "bỏ ngày 2",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "số ngày giảm 1, start_date giữ nguyên, end_date sớm hơn 1 ngày",
+          "lịch của ngày 2 cũ không còn, các ngày sau dời lên"
+        ],
+        "see": [
+          "\"Đã đổi:\"",
+          "câu báo lịch của ngày nào đã bị bỏ"
+        ]
+      }
+    },
+    {
+      "send": "về muộn hơn 1 ngày",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "end_date muộn hơn 1 ngày",
+          "có thêm một ngày cuối, chỉ có vé về"
+        ],
+        "see": [
+          "\"Đã đổi:\"",
+          "câu báo ngày mới đang trống và hỏi muốn thêm lịch gì"
+        ]
+      }
+    },
+    {
+      "send": "không cần đâu",
+      "expect": {
+        "saved": {
+          "intent": "advice"
+        },
+        "trip": [
+          "plan_revision và mọi nội dung của trip giữ nguyên"
+        ]
+      },
+      "why": "Từ chối thêm lịch thì không được sửa gì"
+    },
+    {
+      "send": "dời cả chuyến muộn hơn 1 tuần",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "start_date và end_date cùng muộn hơn 7 ngày",
+          "số ngày và lịch của từng ngày giữ nguyên"
+        ],
+        "see": [
+          "\"Đã đổi:\""
+        ]
+      }
+    },
+    {
+      "send": "đổi ngày về thành {{today+120}}",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision và mọi nội dung của trip giữ nguyên"
+        ],
+        "see": [
+          "câu báo chuyến đi dài tối đa 30 ngày"
+        ]
+      }
+    }
+  ]
+}

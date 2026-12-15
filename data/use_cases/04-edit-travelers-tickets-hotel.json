@@ -1,0 +1,132 @@
+{
+  "id": "04-edit-travelers-tickets-hotel",
+  "title": "Sửa số người, vé và khách sạn",
+  "story": "Là người đã có plan, tôi muốn đổi số người, vé và khách sạn mà không phải chờ lập lại cả plan.",
+  "start": {
+    "page": "trip",
+    "trip_from": "03-create-trip-with-form"
+  },
+  "steps": [
+    {
+      "send": "thêm 1 người",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "travelers tăng đúng 1",
+          "các mục trong lịch không phải vé giữ nguyên",
+          "giá mỗi người giữ nguyên",
+          "status vẫn là ready"
+        ],
+        "see": [
+          "\"Đã đổi:\"",
+          "dòng nêu số người cũ và mới"
+        ]
+      },
+      "why": "Code đổi số người; không gọi thêm model và không lập lại plan"
+    },
+    {
+      "send": "chiều đi đổi sang máy bay",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "vé đi đang chọn là máy bay, giá và giờ khởi hành như cũ, price_basis là estimate",
+          "vé về giữ nguyên"
+        ],
+        "see": [
+          "\"Đã đổi:\"",
+          "câu báo đang tạm giữ giá cũ và giờ khởi hành cũ của chiều đi"
+        ]
+      },
+      "why": "Không nói giá thì giữ giá cũ và phải báo cho khách"
+    },
+    {
+      "send": "vé chiều đi 1 triệu 2 một người",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "vé đi vẫn là máy bay, giá 1200000 VND, price_basis là visitor"
+        ],
+        "see": [
+          "\"Đã đổi:\"",
+          "không còn câu tạm giữ giá cũ"
+        ]
+      }
+    },
+    {
+      "send": "chiều về khởi hành lúc 15h",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "giờ khởi hành của vé về là 15:00",
+          "phương tiện và giá vé về giữ nguyên"
+        ],
+        "see": [
+          "\"Đã đổi:\"",
+          "câu hỏi có muốn bổ sung lịch không, nếu giờ cũ sớm hơn 15:00"
+        ]
+      }
+    },
+    {
+      "send": "đổi sang khách sạn Mường Thanh",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "chỗ ở đang chọn có tên Mường Thanh, giá mỗi đêm như cũ, price_basis là estimate"
+        ],
+        "see": [
+          "\"Đã đổi:\"",
+          "câu báo đang tạm giữ giá cũ của khách sạn"
+        ]
+      }
+    },
+    {
+      "send": "Mường Thanh giá 900k một đêm",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "chỗ ở đang chọn vẫn là Mường Thanh, giá 900000 VND mỗi đêm, price_basis là visitor"
+        ],
+        "see": [
+          "\"Đã đổi:\"",
+          "không còn câu tạm giữ giá cũ"
+        ]
+      }
+    },
+    {
+      "send": "thêm 1 người nữa và thuê ô tô đi lại tại chỗ",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "travelers tăng đúng 1",
+          "phương tiện tại chỗ đang chọn là ô tô"
+        ],
+        "see": [
+          "\"Đã đổi:\"",
+          "hai dòng, một cho số người và một cho phương tiện"
+        ]
+      },
+      "why": "Hai thay đổi trong một tin nhắn được lưu cùng một lần"
+    }
+  ]
+}

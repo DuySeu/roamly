@@ -5,28 +5,40 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
-from domain.plan import Accommodation, ChecklistItem, Plan, PlanItem, TransportOption
+from domain.plan import (
+    Accommodation,
+    ChecklistItem,
+    Day,
+    Plan,
+    PlanItem,
+    TransportOption,
+    assign_ids,
+)
 from domain.plan_edit import (
     AddItem,
     AddTransportOption,
     Change,
     ChooseTransportOption,
+    EditOp,
     EditRejected,
+    EditResult,
+    EditScope,
     ItemChanges,
+    KeptPrice,
     MoveItem,
     PlanEdit,
     RemoveItem,
     ReplaceDay,
-    RequestChanges,
     SetAccommodation,
     UpdateChecklist,
     UpdateItem,
-    UpdateRequest,
     apply_edit,
+    apply_op,
 )
 from domain.plan_rules import check_plan
+from domain.trip_request import TripRequest
 from tests.fixtures.builders import (
     BANGKOK_SOURCE_IDS,
     DALAT_SOURCE_IDS,
@@ -40,9 +52,31 @@ PLAN = dalat_plan()
 REQ = dalat_request()
 
 
-# An edit of the given operations
+DAY_OPS = {"add_item", "update_item", "remove_item", "move_item", "replace_day", "update_checklist"}
+EDIT_OP: TypeAdapter[EditOp] = TypeAdapter(EditOp)
+
+
+# An edit of the given operations, as the model may send it
 def edit(*ops: Any) -> PlanEdit:
     return PlanEdit(ops=ops, explanation="x")
+
+
+# Run the operations with every day in scope; those only code uses go through apply_op
+def run(plan: Plan, ops: PlanEdit | tuple[Any, ...], request: TripRequest) -> EditResult:
+    scope = EditScope(frozenset(d.date for d in plan.days), checklist=True)
+    if isinstance(ops, PlanEdit):
+        return apply_edit(plan, ops, request, scope)
+    changed = []
+    for op in ops:
+        plan, change = apply_op(plan, EDIT_OP.validate_python(op), request)
+        changed.append(change)
+    return EditResult(assign_ids(plan), changed)
+
+
+# The operations as an edit when the model may send them all, else as they are
+def ops_of(*ops: Any) -> PlanEdit | tuple[Any, ...]:
+    names = {op["op"] if isinstance(op, dict) else op.op for op in ops}
+    return edit(*ops) if names <= DAY_OPS else ops
 
 
 # All items of a plan in order
@@ -75,7 +109,7 @@ def flight(leg: str = "outbound", price: int = 1200000) -> TransportOption:
 
 
 def test_remove_item_leaves_every_other_item_unchanged():
-    result = apply_edit(PLAN, edit(RemoveItem(op="remove_item", item_id="it_8")), REQ)
+    result = run(PLAN, ops_of(RemoveItem(op="remove_item", item_id="it_8")), REQ)
     before = [i for i in all_items(PLAN) if i.id != "it_8"]
     assert all_items(result.plan) == before
     assert result.changed == [Change("remove_item", title="Nhà thờ Con Gà và Dinh Bảo Đại")]
@@ -83,7 +117,7 @@ def test_remove_item_leaves_every_other_item_unchanged():
 
 def test_unknown_item_id_is_rejected():
     with pytest.raises(EditRejected) as raised:
-        apply_edit(PLAN, edit(RemoveItem(op="remove_item", item_id="it_99")), REQ)
+        run(PLAN, ops_of(RemoveItem(op="remove_item", item_id="it_99")), REQ)
     assert raised.value.errors == ["remove_item: unknown item id it_99"]
 
 
@@ -93,15 +127,13 @@ def test_every_problem_in_an_edit_is_reported_and_the_input_is_untouched():
         UpdateItem(op="update_item", item_id="it_99", changes=ItemChanges(title="x")),
     )
     with pytest.raises(EditRejected) as raised:
-        apply_edit(PLAN, edit(*ops), REQ)
+        run(PLAN, ops_of(*ops), REQ)
     assert len(raised.value.errors) == 2
 
 
 def test_update_item_changes_only_the_given_fields():
     changes = ItemChanges(price_per_person=Decimal(90000), note="book ahead")
-    result = apply_edit(
-        PLAN, edit(UpdateItem(op="update_item", item_id="it_6", changes=changes)), REQ
-    )
+    result = run(PLAN, ops_of(UpdateItem(op="update_item", item_id="it_6", changes=changes)), REQ)
     new, old = item_of(result.plan, "it_6"), item_of(PLAN, "it_6")
     assert (new.price_per_person, new.note) == (Decimal(90000), "book ahead")
     assert (
@@ -116,7 +148,7 @@ def test_update_item_cannot_set_a_malformed_time():
 
 def test_add_item_goes_in_time_order_with_a_fresh_id():
     new = PlanItem(title="Cà phê Tùng", category="food", start_time="10:00", end_time="11:00")
-    result = apply_edit(PLAN, edit(AddItem(op="add_item", date=date(2026, 12, 21), item=new)), REQ)
+    result = run(PLAN, ops_of(AddItem(op="add_item", date=date(2026, 12, 21), item=new)), REQ)
     items = result.plan.days[1].items
     assert [i.id for i in items] == ["it_5", "it_6", "it_17", "it_7", "it_8", "it_9"]
     assert result.changed == [Change("add_item", title="Cà phê Tùng", day=date(2026, 12, 21))]
@@ -128,7 +160,7 @@ def test_new_items_get_fresh_ids_that_do_not_collide():
         AddItem(op="add_item", date=date(2026, 12, 21), item=spoof),
         AddItem(op="add_item", date=date(2026, 12, 22), item=spoof),
     )
-    result = apply_edit(PLAN, edit(*ops), REQ)
+    result = run(PLAN, ops_of(*ops), REQ)
     ids = [i.id for i in all_items(result.plan)]
     assert len(ids) == len(set(ids)) == len(all_items(PLAN)) + 2
     assert item_of(result.plan, "it_17").option_id is None
@@ -138,7 +170,7 @@ def test_new_items_get_fresh_ids_that_do_not_collide():
 def test_add_item_outside_the_trip_is_rejected():
     new = PlanItem(title="x", category="food")
     with pytest.raises(EditRejected) as raised:
-        apply_edit(PLAN, edit(AddItem(op="add_item", date=date(2026, 12, 30), item=new)), REQ)
+        run(PLAN, (AddItem(op="add_item", date=date(2026, 12, 30), item=new),), REQ)
     assert "outside the trip" in raised.value.errors[0]
 
 
@@ -150,7 +182,7 @@ def test_move_item_to_another_day_keeps_its_id_and_orders_by_time():
         start_time="10:00",
         end_time="11:00",
     )
-    result = apply_edit(PLAN, edit(op), REQ)
+    result = run(PLAN, ops_of(op), REQ)
     assert [i.id for i in result.plan.days[1].items] == [
         "it_5",
         "it_6",
@@ -165,14 +197,14 @@ def test_move_item_to_another_day_keeps_its_id_and_orders_by_time():
 
 def test_move_item_without_times_keeps_its_times():
     op = MoveItem(op="move_item", item_id="it_9", date=date(2026, 12, 22))
-    result = apply_edit(PLAN, edit(op), REQ)
+    result = run(PLAN, ops_of(op), REQ)
     assert item_of(result.plan, "it_9").start_time == "19:00"
     assert [i.id for i in result.plan.days[2].items][-1] == "it_9"
 
 
 def test_choose_transport_option_swaps_linked_item_and_flags():
-    result = apply_edit(
-        PLAN, edit(ChooseTransportOption(op="choose_transport_option", option_id="tr_2")), REQ
+    result = run(
+        PLAN, ops_of(ChooseTransportOption(op="choose_transport_option", option_id="tr_2")), REQ
     )
     assert [(o.id, o.chosen) for o in result.plan.transport_options if o.leg == "outbound"] == [
         ("tr_1", False),
@@ -187,8 +219,8 @@ def test_choose_transport_option_swaps_linked_item_and_flags():
 
 
 def test_choose_transport_option_leaves_the_other_leg_alone():
-    result = apply_edit(
-        PLAN, edit(ChooseTransportOption(op="choose_transport_option", option_id="tr_4")), REQ
+    result = run(
+        PLAN, ops_of(ChooseTransportOption(op="choose_transport_option", option_id="tr_4")), REQ
     )
     assert result.plan.days[0] == PLAN.days[0]
     assert result.plan.days[3].items[-1].option_id == "tr_4"
@@ -197,16 +229,18 @@ def test_choose_transport_option_leaves_the_other_leg_alone():
 
 def test_choosing_an_unknown_option_is_rejected():
     with pytest.raises(EditRejected):
-        apply_edit(
-            PLAN, edit(ChooseTransportOption(op="choose_transport_option", option_id="tr_77")), REQ
+        run(
+            PLAN,
+            ops_of(ChooseTransportOption(op="choose_transport_option", option_id="tr_77")),
+            REQ,
         )
 
 
 def test_add_transport_option_chooses_it_whatever_the_choose_flag():
     for choose in (True, False):
-        result = apply_edit(
+        result = run(
             PLAN,
-            edit(AddTransportOption(op="add_transport_option", option=flight(), choose=choose)),
+            ops_of(AddTransportOption(op="add_transport_option", option=flight(), choose=choose)),
             REQ,
         )
         assert option_of(result.plan, "tr_6").chosen is True
@@ -219,9 +253,7 @@ def test_add_transport_option_chooses_it_whatever_the_choose_flag():
 
 def test_add_transport_option_ignores_a_chosen_flag_and_id_from_the_model():
     option = flight().model_copy(update={"chosen": False, "id": "tr_1"})
-    result = apply_edit(
-        PLAN, edit(AddTransportOption(op="add_transport_option", option=option)), REQ
-    )
+    result = run(PLAN, ops_of(AddTransportOption(op="add_transport_option", option=option)), REQ)
     assert option_of(result.plan, "tr_6").chosen is True
     assert not any(o.id == "tr_1" for o in result.plan.transport_options)
 
@@ -235,8 +267,8 @@ def test_choosing_an_option_adds_the_linked_item_when_it_is_missing():
             )
         }
     )
-    result = apply_edit(
-        plan, edit(ChooseTransportOption(op="choose_transport_option", option_id="tr_2")), REQ
+    result = run(
+        plan, ops_of(ChooseTransportOption(op="choose_transport_option", option_id="tr_2")), REQ
     )
     first = result.plan.days[0].items[0]
     assert (first.option_id, first.id) == ("tr_2", "it_17")
@@ -244,13 +276,13 @@ def test_choosing_an_option_adds_the_linked_item_when_it_is_missing():
 
 def test_removing_a_transport_option_item_is_rejected():
     with pytest.raises(EditRejected) as raised:
-        apply_edit(PLAN, edit(RemoveItem(op="remove_item", item_id="it_1")), REQ)
-    assert "choose another option" in raised.value.errors[0]
+        run(PLAN, ops_of(RemoveItem(op="remove_item", item_id="it_1")), REQ)
+    assert "stands for a ticket" in raised.value.errors[0]
 
 
 def test_set_accommodation_by_id_unchooses_the_other():
-    result = apply_edit(
-        PLAN, edit(SetAccommodation(op="set_accommodation", accommodation_id="ac_2")), REQ
+    result = run(
+        PLAN, ops_of(SetAccommodation(op="set_accommodation", accommodation_id="ac_2")), REQ
     )
     assert [(a.id, a.chosen) for a in result.plan.accommodation] == [
         ("ac_1", False),
@@ -266,9 +298,7 @@ def test_set_accommodation_with_a_new_stay_replaces_the_others_and_is_chosen():
         check_out=date(2026, 12, 23),
         price_per_night=Decimal(800000),
     )
-    result = apply_edit(
-        PLAN, edit(SetAccommodation(op="set_accommodation", accommodation=stay)), REQ
-    )
+    result = run(PLAN, ops_of(SetAccommodation(op="set_accommodation", accommodation=stay)), REQ)
     assert [(a.id, a.chosen) for a in result.plan.accommodation] == [("ac_3", True)]
 
 
@@ -276,9 +306,7 @@ def test_set_accommodation_needs_exactly_one_of_id_and_stay():
     with pytest.raises(ValidationError):
         SetAccommodation(op="set_accommodation")
     with pytest.raises(EditRejected):
-        apply_edit(
-            PLAN, edit(SetAccommodation(op="set_accommodation", accommodation_id="ac_9")), REQ
-        )
+        run(PLAN, ops_of(SetAccommodation(op="set_accommodation", accommodation_id="ac_9")), REQ)
 
 
 def test_set_accommodation_outside_the_trip_is_rejected():
@@ -289,7 +317,7 @@ def test_set_accommodation_outside_the_trip_is_rejected():
         price_per_night=Decimal(1),
     )
     with pytest.raises(EditRejected):
-        apply_edit(PLAN, edit(SetAccommodation(op="set_accommodation", accommodation=stay)), REQ)
+        run(PLAN, ops_of(SetAccommodation(op="set_accommodation", accommodation=stay)), REQ)
 
 
 def test_replace_day_swaps_items_and_keeps_the_linked_transport_item():
@@ -297,8 +325,8 @@ def test_replace_day_swaps_items_and_keeps_the_linked_transport_item():
         PlanItem(title="Cà phê", category="food", start_time="09:00"),
         PlanItem(id="it_99", title="Ăn tối", category="food", start_time="19:00"),
     )
-    result = apply_edit(
-        PLAN, edit(ReplaceDay(op="replace_day", date=date(2026, 12, 23), items=items)), REQ
+    result = run(
+        PLAN, ops_of(ReplaceDay(op="replace_day", date=date(2026, 12, 23), items=items)), REQ
     )
     last = result.plan.days[3].items
     assert [(i.id, i.title) for i in last] == [
@@ -313,8 +341,8 @@ def test_replace_day_swaps_items_and_keeps_the_linked_transport_item():
 
 def test_replace_day_keeps_the_ids_of_items_that_stay():
     kept = PLAN.days[1].items[0]
-    result = apply_edit(
-        PLAN, edit(ReplaceDay(op="replace_day", date=date(2026, 12, 21), items=(kept, kept))), REQ
+    result = run(
+        PLAN, ops_of(ReplaceDay(op="replace_day", date=date(2026, 12, 21), items=(kept, kept))), REQ
     )
     assert [i.id for i in result.plan.days[1].items] == ["it_5", "it_17"]
 
@@ -324,33 +352,11 @@ def test_update_checklist_keeps_known_ids_and_assigns_new_ones():
         PLAN.checklist[1].model_copy(update={"done": True}),
         ChecklistItem(id="ck_50", label="Mang ô"),
     )
-    result = apply_edit(PLAN, edit(UpdateChecklist(op="update_checklist", items=entries)), REQ)
+    result = run(PLAN, ops_of(UpdateChecklist(op="update_checklist", items=entries)), REQ)
     assert [(c.id, c.label, c.done) for c in result.plan.checklist] == [
         ("ck_2", "Thuê xe máy hai ngày", True),
         ("ck_3", "Mang ô", False),
     ]
-
-
-def test_update_request_alone_returns_request_changes_and_same_plan():
-    changes = RequestChanges(travelers=6, origin="Hà Nội")
-    result = apply_edit(PLAN, edit(UpdateRequest(op="update_request", changes=changes)), REQ)
-    assert result.plan is PLAN
-    assert result.request_changes == changes
-    assert result.changed == [Change("update_request", fields=("origin", "travelers"))]
-
-
-def test_update_request_mixed_with_other_ops_is_rejected():
-    ops = (
-        UpdateRequest(op="update_request", changes=RequestChanges(travelers=6)),
-        RemoveItem(op="remove_item", item_id="it_8"),
-    )
-    with pytest.raises(EditRejected):
-        apply_edit(PLAN, edit(*ops), REQ)
-
-
-def test_update_request_with_no_change_is_rejected():
-    with pytest.raises(EditRejected):
-        apply_edit(PLAN, edit(UpdateRequest(op="update_request", changes=RequestChanges())), REQ)
 
 
 def test_apply_edit_does_not_mutate_input_plan():
@@ -360,7 +366,7 @@ def test_apply_edit_does_not_mutate_input_plan():
         ChooseTransportOption(op="choose_transport_option", option_id="tr_2"),
         SetAccommodation(op="set_accommodation", accommodation_id="ac_2"),
     )
-    apply_edit(PLAN, edit(*ops), REQ)
+    run(PLAN, ops_of(*ops), REQ)
     assert PLAN.model_dump() == snapshot
 
 
@@ -370,14 +376,14 @@ def test_ops_run_in_order_so_an_added_item_can_be_updated_by_a_later_op():
         AddItem(op="add_item", date=date(2026, 12, 21), item=new),
         UpdateItem(op="update_item", item_id="it_17", changes=ItemChanges(title="Mới hơn")),
     )
-    result = apply_edit(PLAN, edit(*ops), REQ)
+    result = run(PLAN, ops_of(*ops), REQ)
     assert item_of(result.plan, "it_17").title == "Mới hơn"
 
 
 def test_abroad_choose_return_option_keeps_the_plan_valid():
     plan, request = bangkok_plan(), bangkok_request()
-    result = apply_edit(
-        plan, edit(ChooseTransportOption(op="choose_transport_option", option_id="tr_4")), request
+    result = run(
+        plan, ops_of(ChooseTransportOption(op="choose_transport_option", option_id="tr_4")), request
     )
     last = result.plan.days[-1].items[-1]
     assert (last.option_id, last.price_currency, last.start_time) == ("tr_4", "VND", "20:00")
@@ -395,16 +401,14 @@ def test_plan_edit_needs_one_to_twenty_ops():
 def test_plan_edit_parses_from_model_json_by_op_name():
     parsed = PlanEdit.model_validate_json(
         '{"ops": [{"op": "remove_item", "item_id": "it_8"}, '
-        '{"op": "choose_transport_option", "option_id": "tr_2"}], "explanation": "ok"}'
+        '{"op": "update_checklist", "items": []}], "explanation": "ok"}'
     )
-    assert [type(o).__name__ for o in parsed.ops] == ["RemoveItem", "ChooseTransportOption"]
+    assert [type(o).__name__ for o in parsed.ops] == ["RemoveItem", "UpdateChecklist"]
     assert "oneOf" in str(PlanEdit.model_json_schema())
 
 
 def test_added_transport_option_replaces_its_leg():
-    result = apply_edit(
-        PLAN, edit(AddTransportOption(op="add_transport_option", option=flight())), REQ
-    )
+    result = run(PLAN, ops_of(AddTransportOption(op="add_transport_option", option=flight())), REQ)
     outbound = [o for o in result.plan.transport_options if o.leg == "outbound"]
     assert [(o.id, o.chosen) for o in outbound] == [("tr_6", True)]
     assert [i.option_id for i in result.plan.days[0].items if i.option_id] == ["tr_6"]
@@ -418,9 +422,7 @@ def test_new_stay_replaces_the_old_one():
         check_out=date(2026, 12, 23),
         price_per_night=Decimal(800000),
     )
-    result = apply_edit(
-        PLAN, edit(SetAccommodation(op="set_accommodation", accommodation=stay)), REQ
-    )
+    result = run(PLAN, ops_of(SetAccommodation(op="set_accommodation", accommodation=stay)), REQ)
     assert [(a.name, a.chosen) for a in result.plan.accommodation] == [("Hotel Mới", True)]
 
 
@@ -431,17 +433,13 @@ def test_update_item_of_a_transport_option_cannot_change_its_time_or_price():
         ItemChanges(transport_mode="bus"),
     ):
         with pytest.raises(EditRejected) as raised:
-            apply_edit(
-                PLAN, edit(UpdateItem(op="update_item", item_id="it_1", changes=changes)), REQ
-            )
-        assert "update_transport_option" in raised.value.errors[0]
+            run(PLAN, ops_of(UpdateItem(op="update_item", item_id="it_1", changes=changes)), REQ)
+        assert "stands for a ticket" in raised.value.errors[0]
 
 
 def test_update_item_of_a_transport_option_may_change_its_note():
     changes = ItemChanges(note="gate B")
-    result = apply_edit(
-        PLAN, edit(UpdateItem(op="update_item", item_id="it_1", changes=changes)), REQ
-    )
+    result = run(PLAN, ops_of(UpdateItem(op="update_item", item_id="it_1", changes=changes)), REQ)
     assert item_of(result.plan, "it_1").note == "gate B"
 
 
@@ -452,7 +450,7 @@ def retime(option_id: str, **changes: Any) -> dict[str, Any]:
 
 def test_changing_a_departure_time_keeps_the_rest_and_moves_the_linked_item():
     before = next(o for o in PLAN.transport_options if o.leg == "outbound" and o.chosen)
-    plan = apply_edit(PLAN, edit(retime(before.id, depart_time="05:30")), REQ).plan
+    plan = run(PLAN, ops_of(retime(before.id, depart_time="05:30")), REQ).plan
     after = option_of(plan, before.id)
     assert after.depart == f"{REQ.start_date.isoformat()}T05:30"
     assert after.price_per_person == before.price_per_person
@@ -462,7 +460,7 @@ def test_changing_a_departure_time_keeps_the_rest_and_moves_the_linked_item():
 
 def test_changing_an_unchosen_option_does_not_choose_it():
     other = next(o for o in PLAN.transport_options if o.leg == "outbound" and not o.chosen)
-    plan = apply_edit(PLAN, edit(retime(other.id, depart_time="09:00")), REQ).plan
+    plan = run(PLAN, ops_of(retime(other.id, depart_time="09:00")), REQ).plan
     assert option_of(plan, other.id).chosen is False
     assert not any(i.option_id == other.id for i in all_items(plan))
 
@@ -470,4 +468,71 @@ def test_changing_an_unchosen_option_does_not_choose_it():
 def test_a_local_option_has_no_departure_time():
     local = next(o for o in PLAN.transport_options if o.leg == "local")
     with pytest.raises(EditRejected):
-        apply_edit(PLAN, edit(retime(local.id, depart_time="09:00")), REQ)
+        run(PLAN, ops_of(retime(local.id, depart_time="09:00")), REQ)
+
+
+DAY2 = EditScope(days=frozenset({date(2026, 12, 21)}))
+
+
+@pytest.mark.parametrize(
+    "op",
+    [
+        RemoveItem(op="remove_item", item_id="it_3"),
+        UpdateItem(op="update_item", item_id="it_3", changes=ItemChanges(note="x")),
+        MoveItem(op="move_item", item_id="it_6", date=date(2026, 12, 22)),
+        MoveItem(op="move_item", item_id="it_3", date=date(2026, 12, 21)),
+        ReplaceDay(op="replace_day", date=date(2026, 12, 22), items=()),
+        UpdateChecklist(op="update_checklist", items=()),
+    ],
+)
+def test_operations_outside_the_scope_are_rejected(op: Any):
+    with pytest.raises(EditRejected) as raised:
+        apply_edit(PLAN, edit(op), REQ, DAY2)
+    assert "you may change" in raised.value.errors[0] or "not part of" in raised.value.errors[0]
+
+
+def test_other_days_are_untouched():
+    got = apply_edit(PLAN, edit(RemoveItem(op="remove_item", item_id="it_7")), REQ, DAY2).plan
+    assert [got.days[n] for n in (0, 2, 3)] == [PLAN.days[n] for n in (0, 2, 3)]
+
+
+def test_replaced_sight_keeps_its_price_as_an_estimate():
+    op = UpdateItem(op="update_item", item_id="it_6", changes=ItemChanges(title="Thác Voi"))
+    got = apply_edit(PLAN, edit(op), REQ, DAY2)
+    item = item_of(got.plan, "it_6")
+    assert (item.price_per_person, item.price_basis, item.source_id) == (100000, "estimate", None)
+    assert got.kept_prices == (KeptPrice("Thác Voi", Decimal(100000), "VND", "person"),)
+
+
+def test_replaced_sight_with_a_price_leaves_no_note():
+    changes = ItemChanges(title="Thác Voi", price_per_person=Decimal(200000))
+    op = UpdateItem(op="update_item", item_id="it_6", changes=changes)
+    assert apply_edit(PLAN, edit(op), REQ, DAY2).kept_prices == ()
+
+
+def test_update_that_keeps_the_place_keeps_its_source():
+    op = UpdateItem(op="update_item", item_id="it_6", changes=ItemChanges(start_time="09:30"))
+    got = apply_edit(PLAN, edit(op), REQ, DAY2)
+    assert item_of(got.plan, "it_6").price_basis == "source" and got.kept_prices == ()
+
+
+def test_a_day_that_must_be_filled_cannot_stay_empty():
+    extra = date(2026, 12, 24)
+    plan = PLAN.model_copy(update={"days": (*PLAN.days, Day(date=extra))})
+    request = dalat_request(end_date=extra.isoformat())
+    scope = EditScope(days=DAY2.days | {extra}, must_fill=frozenset({extra}))
+    op = RemoveItem(op="remove_item", item_id="it_7")
+    with pytest.raises(EditRejected) as raised:
+        apply_edit(plan, edit(op), request, scope)
+    assert raised.value.errors == ["days: 2026-12-24 is empty, add at least one item"]
+
+
+def test_visitor_price_abroad_is_vnd_and_cites_no_source():
+    plan = bangkok_plan()
+    item = next(i for i in all_items(plan) if i.price_currency == "THB" and not i.option_id)
+    changes = ItemChanges(price_per_person=Decimal(200000), price_basis="visitor")
+    op = UpdateItem(op="update_item", item_id=item.id, changes=changes)
+    got = item_of(run(plan, edit(op), bangkok_request()).plan, item.id)
+    assert (got.price_per_person, got.price_currency, got.source_id) == (200000, "VND", None)
+    baht = op.model_copy(update={"changes": changes.model_copy(update={"price_currency": "THB"})})
+    assert item_of(run(plan, edit(baht), bangkok_request()).plan, item.id).price_currency == "THB"

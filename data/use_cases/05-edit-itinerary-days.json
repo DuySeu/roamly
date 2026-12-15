@@ -1,0 +1,128 @@
+{
+  "id": "05-edit-itinerary-days",
+  "title": "Sửa lịch của từng ngày",
+  "story": "Là người đã có plan, tôi muốn sửa đúng ngày mình nói mà các ngày khác không bị đụng tới.",
+  "start": {
+    "page": "trip",
+    "trip_from": "03-create-trip-with-form"
+  },
+  "steps": [
+    {
+      "send": "đổi plan ngày 2 nhẹ nhàng hơn",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "lịch ngày 2 thay đổi",
+          "mọi ngày khác giống hệt trước"
+        ],
+        "see": [
+          "\"Đã đổi:\""
+        ]
+      },
+      "why": "Model chỉ được sửa ngày được yêu cầu"
+    },
+    {
+      "send": "thêm một quán cà phê ngắm cảnh vào chiều ngày 1",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "ngày 1 có thêm một quán cà phê",
+          "các mục cũ của ngày 1 còn nguyên",
+          "mọi ngày khác giống hệt trước"
+        ],
+        "see": [
+          "\"Đã đổi:\""
+        ]
+      }
+    },
+    {
+      "send": "thay một điểm tham quan ở ngày 3 bằng Vườn quốc gia Bidoup Núi Bà",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "ngày 3 có Vườn quốc gia Bidoup Núi Bà thay cho một mục cũ",
+          "mọi ngày khác giống hệt trước"
+        ],
+        "see": [
+          "\"Đã đổi:\"",
+          "câu báo đang tạm giữ giá cũ, nếu mục bị thay có giá lớn hơn 0"
+        ]
+      }
+    },
+    {
+      "send": "bỏ {{item:2}} đi",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "mục đó không còn trong ngày 2",
+          "mọi ngày khác giống hệt trước"
+        ],
+        "see": [
+          "\"Đã đổi:\""
+        ]
+      },
+      "why": "Không nói ngày nào, app phải tự tìm ra ngày 2"
+    },
+    {
+      "send": "mình muốn đổi lịch",
+      "expect": {
+        "saved": {
+          "intent": [
+            "edit_plan",
+            "advice"
+          ]
+        },
+        "trip": [
+          "plan_revision và mọi nội dung của trip giữ nguyên"
+        ],
+        "see": [
+          "câu hỏi lại muốn đổi gì"
+        ]
+      },
+      "why": "Chưa nói đổi gì nên không được tự sửa"
+    },
+    {
+      "send": "thêm kem chống nắng vào danh sách chuẩn bị",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision tăng đúng 1",
+          "checklist có kem chống nắng, các mục cũ còn nguyên",
+          "lịch của mọi ngày giữ nguyên"
+        ],
+        "see": [
+          "\"Đã đổi:\""
+        ]
+      }
+    },
+    {
+      "send": "thêm chợ đêm vào tối ngày thứ 20 của chuyến đi",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision và mọi nội dung của trip giữ nguyên"
+        ],
+        "see": [
+          "câu báo chuyến đi chỉ có bao nhiêu ngày"
+        ]
+      },
+      "why": "Ngày không có trong trip thì từ chối và nói lý do"
+    }
+  ]
+}

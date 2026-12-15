@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from domain.questionnaire import answer_for, first_missing_step, questionnaire_metadata
+from domain.discovery import answer_for, first_missing_step, questionnaire_metadata
 
 TODAY = date(2026, 11, 21)
 FULL_DRAFT = {

@@ -46,15 +46,18 @@ PYTHONPATH=src python scripts/migrate.py
 
 Mỗi lệnh sau một terminal:
 
+API, reload khi sửa code
 ```bash
-# API, reload khi sửa code
 PYTHONPATH=src uvicorn api.main:app_factory --factory --reload
+```
 
-# Worker, khởi động lại khi sửa file .py trong src. Truyền tên hàm chứ không truyền lệnh
-# "python -m ...": trên Windows lệnh đó chạy Python gốc, không có package của .venv
+```bash
 PYTHONPATH=src watchfiles --filter python service.worker.worker.main src
+```
 
-# Frontend
+Frontend
+
+```bash
 cd frontend && npm install && npm run dev
 ```
 

@@ -18,8 +18,13 @@ from agents.destination_suggest_agent import DestinationSuggestAgent
 from core.exceptions import Conflict, ResearchFailed
 from db.repositories import conversations, messages, research
 from db.repositories.research import SourceInput
-from domain.discovery import RequestDraft, drop_past_dates, merge_draft
-from domain.questionnaire import first_missing_step, questionnaire_metadata
+from domain.discovery import (
+    RequestDraft,
+    drop_past_dates,
+    first_missing_step,
+    merge_draft,
+    questionnaire_metadata,
+)
 from domain.trip_request import (
     VIETNAMESE_LETTER,
     BudgetScope,

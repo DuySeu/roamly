@@ -39,6 +39,7 @@ import { BookingDates } from "./BookingDates.tsx";
 import { CardSlider } from "./CardSlider.tsx";
 import { CitedText } from "./CitedText.tsx";
 import { DiscoverQuestionnaire } from "./DiscoverQuestionnaire.tsx";
+import { EditReply } from "./EditReply.tsx";
 import { BookingLinks } from "./BookingLinks.tsx";
 import { FlightCard } from "./FlightCard.tsx";
 import { HotelCard } from "./HotelCard.tsx";
@@ -356,7 +357,8 @@ export function ChatPanel({ header, conversationId, trip, disabledReason, onConv
               <span className="ml-0.5 inline-block h-4 w-2 bg-muted-foreground align-[-2px]" aria-hidden="true" />
             </p>
           )
-        : message.content && <CitedText text={message.content} sources={sourcesOf(message)} />}
+        : message.content &&
+          (message.intent === "edit_plan" ? <EditReply text={message.content} /> : <CitedText text={message.content} sources={sourcesOf(message)} />)}
       {renderMetadata(message)}
       {(isLive ? state.kind === "streaming" : message.id === lastAssistant?.id && state.kind === "idle") && hasUpdatedPlan && (
         <p className={PLAN_UPDATED}>{t("chat.planUpdated")}</p>

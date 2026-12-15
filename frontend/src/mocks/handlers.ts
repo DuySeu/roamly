@@ -31,7 +31,7 @@ const MAX_MESSAGE = 4000;
 const MAX_TITLE = 80;
 const MAX_PLACES = 10;
 const MAX_PLACE = 200;
-// The origin when the visitor's location is unknown (src/domain/questionnaire.py DEFAULT_ORIGIN)
+// The origin when the visitor's location is unknown (src/domain/discovery.py DEFAULT_ORIGIN)
 const DEFAULT_ORIGIN = "Hà Nội";
 const TITLE_LENGTH = 80;
 const DEFAULT_LIMIT = 50;

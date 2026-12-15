@@ -1,0 +1,93 @@
+{
+  "id": "07-ask-plan-then-replan",
+  "title": "Hỏi về plan rồi đổi nơi xuất phát",
+  "story": "Là người đang xem plan, tôi muốn hỏi về nó, rồi đổi nơi xuất phát và nhận một plan mới.",
+  "start": {
+    "page": "trip",
+    "trip_from": "03-create-trip-with-form"
+  },
+  "steps": [
+    {
+      "send": "Ngày 2 đi những đâu?",
+      "expect": {
+        "saved": {
+          "intent": "advice",
+          "metadata": null
+        },
+        "trip": [
+          "plan_revision và mọi nội dung của trip giữ nguyên"
+        ],
+        "see": [
+          "các mục đúng với lịch ngày 2"
+        ]
+      }
+    },
+    {
+      "send": "Tổng chi phí bao nhiêu?",
+      "borderline": true,
+      "expect": {
+        "saved": {
+          "intent": "advice",
+          "metadata": null
+        },
+        "trip": [
+          "plan_revision và mọi nội dung của trip giữ nguyên"
+        ],
+        "see": [
+          "số tiền khớp total_cost_vnd, cho phép làm tròn"
+        ]
+      },
+      "why": "Model không được gửi tổng tiền nên phải tự cộng hoặc nói là không có; sai thì ghi lại như một thiếu sót của app"
+    },
+    {
+      "send": "Giá vé tham quan Thung lũng Tình yêu năm nay là bao nhiêu?",
+      "borderline": true,
+      "expect": {
+        "saved": {
+          "intent": "advice",
+          "metadata": {
+            "searched": true
+          }
+        },
+        "trip": [
+          "plan_revision và mọi nội dung của trip giữ nguyên"
+        ],
+        "see": [
+          "câu trả lời có nguồn"
+        ]
+      },
+      "why": "Plan có thể đã có giá này, khi đó trả lời từ plan cũng hợp lý"
+    },
+    {
+      "send": "đổi nơi xuất phát thành Đà Nẵng",
+      "expect": {
+        "saved": {
+          "intent": "edit_plan"
+        },
+        "trip": [
+          "plan_revision chưa đổi"
+        ],
+        "see": [
+          "\"Đã bắt đầu lập lại kế hoạch\"",
+          "plan cũ vẫn xem được trong lúc chờ"
+        ]
+      },
+      "why": "Chỉ đổi nơi xuất phát hoặc ngôn ngữ mới lập lại cả plan"
+    },
+    {
+      "wait": "plan_revision của trip tăng, rồi tải lại trang; dừng chờ ngay nếu failure_reason có giá trị",
+      "timeout_s": 900,
+      "expect": {
+        "trip": [
+          "origin là Đà Nẵng",
+          "status là ready, plan_revision tăng",
+          "start_date, end_date và travelers giữ nguyên"
+        ],
+        "see": [
+          "plan mới với vé từ Đà Nẵng"
+        ]
+      },
+      "why": "Phải chờ xong: trong lúc lập lại, mọi yêu cầu sửa đều bị từ chối"
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+{
+  "id": "08-search-hotels-and-tickets",
+  "title": "Tìm khách sạn và vé",
+  "story": "Là người tự đặt chỗ, tôi muốn xem giá khách sạn và vé cho đúng ngày mình đi mà không phải nhắc lại thông tin.",
+  "start": {
+    "page": "chat"
+  },
+  "steps": [
+    {
+      "send": "Khách sạn 4 sao ở Đà Nẵng giá bao nhiêu một đêm?",
+      "expect": {
+        "saved": {
+          "intent": "booking_search",
+          "metadata": {
+            "kind": "hotel",
+            "status": "need_dates"
+          }
+        },
+        "see": [
+          "thẻ chọn ngày điền sẵn nơi ở Đà Nẵng"
+        ]
+      },
+      "why": "Chưa có ngày thì hỏi ngày, không tìm"
+    },
+    {
+      "fill": {
+        "Nhận phòng": "{{today+30}}",
+        "Trả phòng": "{{today+33}}"
+      },
+      "expect": {
+        "see": [
+          "thẻ hiện đúng hai ngày đã điền"
+        ]
+      }
+    },
+    {
+      "click": "Tìm",
+      "expect": {
+        "saved": {
+          "intent": "booking_search",
+          "metadata": {
+            "kind": "hotel",
+            "status": "results",
+            "dates": {
+              "check_in": "{{today+30}}",
+              "check_out": "{{today+33}}"
+            }
+          }
+        },
+        "see": [
+          "thẻ khách sạn hoặc link Booking.com và Agoda cho Đà Nẵng"
+        ]
+      }
+    },
+    {
+      "send": "giờ tìm vé máy bay từ Hà Nội đến đó luôn",
+      "expect": {
+        "saved": {
+          "intent": "booking_search",
+          "metadata": {
+            "kind": "flight",
+            "status": "results",
+            "dates": {
+              "depart": "{{today+30}}",
+              "return": "{{today+33}}"
+            }
+          }
+        },
+        "see": [
+          "thẻ vé hoặc link đặt vé Hà Nội đi Đà Nẵng"
+        ]
+      },
+      "why": "\"Đến đó\" và ngày lấy từ lần tìm trước"
+    },
+    {
+      "send": "Tìm vé tàu một chiều Hà Nội đi Huế ngày {{today+40}}",
+      "expect": {
+        "saved": {
+          "intent": "booking_search",
+          "metadata": {
+            "kind": "flight",
+            "status": "results",
+            "dates": {
+              "depart": "{{today+40}}",
+              "return": null
+            }
+          }
+        },
+        "see": [
+          "thẻ vé hoặc link đặt vé Hà Nội đi Huế"
+        ]
+      }
+    },
+    {
+      "send": "Khách sạn ở Đà Lạt từ {{today+50}} đến {{today+52}}",
+      "expect": {
+        "saved": {
+          "intent": "booking_search",
+          "metadata": {
+            "kind": "hotel",
+            "status": "results",
+            "dates": {
+              "check_in": "{{today+50}}",
+              "check_out": "{{today+52}}"
+            }
+          }
+        },
+        "see": [
+          "thẻ khách sạn hoặc link đặt phòng ở Đà Lạt"
+        ]
+      },
+      "why": "Ngày trong tin nhắn thắng ngày đã biết"
+    },
+    {
+      "send": "Sleeper train from Hanoi to Hue, how much is a ticket?",
+      "expect": {
+        "saved": {
+          "intent": "booking_search",
+          "metadata": {
+            "kind": "flight"
+          }
+        },
+        "see": [
+          "trả lời hoặc hỏi ngày bằng tiếng Anh"
+        ]
+      }
+    }
+  ]
+}

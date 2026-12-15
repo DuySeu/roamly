@@ -17,9 +17,8 @@ from db.repositories.messages import MessageRow
 from db.repositories.research import SourceRow
 from db.repositories.trips import TripRow
 from domain.booking import BookingDates, dates_errors
-from domain.discovery import RequestDraft
+from domain.discovery import DEFAULT_ORIGIN, RequestDraft, answer_for
 from domain.plan import Plan
-from domain.questionnaire import DEFAULT_ORIGIN, answer_for
 from domain.trip_request import TripRequest, today_in_vietnam
 from orchestration.events import ChatEvent
 

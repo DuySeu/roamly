@@ -4,7 +4,14 @@ from datetime import date
 from typing import Any, Literal
 
 from orchestration.flows.booking import FlightParams, HotelParams
-from orchestration.routing_schema import NoParams, RoutingDecision, RoutingMeta, RoutingStep
+from orchestration.routing_schema import (
+    CallsParams,
+    FunctionCall,
+    NoParams,
+    RoutingDecision,
+    RoutingMeta,
+    RoutingStep,
+)
 from orchestration.task_planner import Task, plan_task
 
 MESSAGE = "Tìm khách sạn ở Đà Nẵng"
@@ -79,3 +86,11 @@ def test_fallback_gives_empty_params():
 def test_flow_not_in_catalog_gives_empty_params():
     weather = RoutingStep(id="s1", agent="weather", task="t", params={"city": "Huế"})
     assert plan_task(decision("routed", [weather]), MESSAGE).params == NoParams()
+
+
+def test_edit_plan_step_gives_its_calls():
+    params = {"calls": [{"name": "set_travelers", "params": {"travelers": 5}}]}
+    edit = RoutingStep(id="s1", agent="edit_plan", task="5 people", params=params)
+    assert plan_task(decision("routed", [edit]), MESSAGE).params == CallsParams(
+        calls=(FunctionCall(name="set_travelers", params={"travelers": 5}),)
+    )
