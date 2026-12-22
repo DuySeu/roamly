@@ -62,6 +62,7 @@ from orchestration.edit_replies import (
     OPEN_TRIP,
     edit_reply,
     refusal,
+    without_ids,
 )
 from orchestration.events import ChatEvent, progress_event, token_events
 from orchestration.prompt_text import localized
@@ -248,16 +249,18 @@ def run(
                 return
             failed = True
         else:
-            explanation = proposal.explanation
+            # The ids are those of the plan the model saw, which still names what it removed
+            explanation = without_ids(proposal.explanation, edit.plan)
             edit = replace(
                 edit,
                 plan=result.plan,
                 changes=(*edit.changes, *result.changed),
                 kept_prices=(*edit.kept_prices, *result.kept_prices),
-                queries=(*edit.queries, "set_trip_days"),
+                queries=(*edit.queries, "set_trip_days") if result.changed else edit.queries,
             )
     if not edit.queries and not replan:
-        yield from token_events(localized(message, NOTHING_CHANGED))
+        parts = (explanation, localized(message, NOTHING_CHANGED))
+        yield from token_events("\n\n".join(p for p in parts if p))
         return
 
     # Rule-check the final plan against the final request, and refresh the budget warning

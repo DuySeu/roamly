@@ -36,6 +36,10 @@ MIN_SHARED_WORDS = 2
 MAX_OPS = 20
 
 
+# The only fields an item that makes room for another may change
+TIME_FIELDS = frozenset({"start_time", "end_time"})
+
+
 # Base of every edit model: immutable
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -87,6 +91,11 @@ class AddItem(_Frozen):
 class UpdateItem(_Frozen):
     op: Literal["update_item"]
     item_id: str
+    reason: Literal["asked", "make_room"] = Field(
+        default="asked",
+        description="make_room when the visitor did not mention this item and it only moves out "
+        "of the way",
+    )
     changes: ItemChanges
 
 
@@ -187,6 +196,7 @@ class PlanEdit(_Frozen):
 ChangeKind = Literal[
     "add_item",
     "update_item",
+    "retime_item",
     "remove_item",
     "move_item",
     "set_accommodation",
@@ -213,6 +223,9 @@ class Change:
     old: int = 0
     rooms: int = 0
     until: date | None = None
+    # "HH:MM-HH:MM", or "HH:MM" for an item without an end time
+    old_slot: str = ""
+    new_slot: str = ""
 
 
 # A price that outlived the thing it was for, so the reply can ask for the new one; 0 is no price
@@ -232,7 +245,7 @@ class EditScope:
     must_fill: frozenset[date] = frozenset()
 
 
-# The edited plan, one change per operation, and the prices kept for a replaced place
+# The edited plan, one change per operation that made a difference, and the prices kept for a replaced place
 @dataclass(frozen=True)
 class EditResult:
     plan: Plan
@@ -259,10 +272,17 @@ def apply_edit(plan: Plan, edit: PlanEdit, request: TripRequest, scope: EditScop
                 for e in invalid.errors()
             ]
         else:
+            # An operation that left things as they were is not a change
+            if _same_content(before, plan):
+                plan = before
+                continue
             changed.append(change)
             if isinstance(op, UpdateItem):
                 day, pos = _find_item(before, op.item_id, op.op)
-                old, new = before.days[day].items[pos], plan.days[day].items[pos]
+                old = before.days[day].items[pos]
+                # A new start time may have moved the item within its day
+                day, pos = _find_item(plan, op.item_id, op.op)
+                new = plan.days[day].items[pos]
                 if _takes_old_price(old, op.changes) and old.price_per_person > 0:
                     kept.append(
                         KeptPrice(new.title, new.price_per_person, new.price_currency, "person")
@@ -281,6 +301,8 @@ def apply_edit(plan: Plan, edit: PlanEdit, request: TripRequest, scope: EditScop
 def apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, Change]:
     match op:
         case AddItem():
+            if op.item.start_time is None:
+                raise EditRejected(["add_item: give the new item a start_time"])
             day = _day_index(plan, request, op.date, op.op)
             item = op.item.model_copy(update={"id": next_id(plan, "it"), "option_id": None})
             plan = _set_items(plan, day, insert_sorted(plan.days[day].items, item))
@@ -290,6 +312,14 @@ def apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, Change
             day, pos = _find_item(plan, op.item_id, op.op)
             old = plan.days[day].items[pos]
             fields = op.changes.model_dump(exclude_none=True)
+            only_times = TIME_FIELDS.issuperset(fields)
+            if op.reason == "make_room" and not only_times:
+                raise EditRejected(
+                    [
+                        f"update_item: {old.id} only moves to make room, change nothing but its "
+                        "start_time and end_time"
+                    ]
+                )
             if old.option_id and not LINKED_ITEM_FIELDS.isdisjoint(fields):
                 raise EditRejected(
                     [
@@ -304,7 +334,16 @@ def apply_op(plan: Plan, op: EditOp, request: TripRequest) -> tuple[Plan, Change
             if op.changes.price_per_person is not None and op.changes.price_basis == "visitor":
                 fields = {"price_currency": "VND", **fields, "source_id": None}
             new = PlanItem.model_validate({**old.model_dump(), **fields})
-            return _swap_item(plan, day, pos, new), Change("update_item", title=new.title)
+            if new.start_time == old.start_time:
+                plan = _swap_item(plan, day, pos, new)
+            else:
+                others = _without(plan.days[day].items, pos)
+                plan = _set_items(plan, day, insert_sorted(others, new))
+            if fields and only_times:
+                return plan, Change(
+                    "retime_item", title=new.title, old_slot=_slot(old), new_slot=_slot(new)
+                )
+            return plan, Change("update_item", title=new.title)
 
         case RemoveItem():
             day, pos = _find_item(plan, op.item_id, op.op)
@@ -371,6 +410,23 @@ def _check_scope(plan: Plan, op: DayOp, scope: EditScope) -> None:
         raise EditRejected(
             [f"{op.op}: {when.isoformat()} is not a day you may change" for when in outside]
         )
+
+
+# Whether two plans hold the same; the model may rewrite a checklist without its ids
+def _same_content(before: Plan, after: Plan) -> bool:
+    old, new = (
+        p.model_copy(
+            update={"checklist": tuple(c.model_copy(update={"id": ""}) for c in p.checklist)}
+        )
+        for p in (before, after)
+    )
+    return old == new
+
+
+# When an item takes place: "HH:MM-HH:MM", or "HH:MM" without an end time; "--:--" is no start time
+def _slot(item: PlanItem) -> str:
+    start = item.start_time or "--:--"
+    return f"{start}-{item.end_time}" if item.end_time else start
 
 
 # Whether the changes put another place in an item without saying what it costs

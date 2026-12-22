@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 
+from domain.plan import Plan
 from domain.plan_edit import Change, ChangeKind
 from domain.trip_edits import TripEdit
 from domain.trip_request import ProblemCode, RequestProblem
 from orchestration.prompt_text import localized
+
+# The ids of a plan's items, stays, transport options and checklist entries
+ID_PATTERN = re.compile(r"\b(?:it|ac|tr|ck)_\d+\b")
 
 # Fixed replies, as (English, Vietnamese)
 OPEN_TRIP = (
@@ -34,6 +39,10 @@ CHANGED = ("Changed:", "Đã đổi:")
 CHANGE_LINES: dict[ChangeKind, tuple[str, str]] = {
     "add_item": ("Added {title} on {day}", "Thêm {title} vào ngày {day}"),
     "update_item": ("Updated {title}", "Cập nhật {title}"),
+    "retime_item": (
+        "Moved {title}: {old_slot} → {new_slot}",
+        "Dời giờ {title}: {old_slot} → {new_slot}",
+    ),
     "remove_item": ("Removed {title}", "Bỏ {title}"),
     "move_item": ("Moved {title} to {day}", "Dời {title} sang ngày {day}"),
     "set_accommodation": ("Chose the stay {title}", "Chọn chỗ ở {title}"),
@@ -127,6 +136,8 @@ def change_line(change: Change, message: str) -> str:
         leg=localized(message, LEG_NAMES[change.leg]) if change.leg else "",
         until=change.until.strftime("%d/%m/%Y") if change.until else "",
         old=change.old,
+        old_slot=change.old_slot,
+        new_slot=change.new_slot,
         count=change.count,
         rooms=localized(message, ROOMS).format(count=change.rooms) if change.rooms else "",
         fields=", ".join(localized(message, FIELD_NAMES.get(f, (f, f))) for f in change.fields),
@@ -174,6 +185,16 @@ def problem_line(problem: RequestProblem, message: str) -> str:
 def refusal(problems: Sequence[RequestProblem], message: str) -> str:
     reasons = "; ".join(problem_line(p, message) for p in problems)
     return localized(message, CANNOT_REQUEST).format(errors=reasons)
+
+
+# The model's text with every id replaced by the name of what it stands for; unknown ids are dropped
+def without_ids(text: str, plan: Plan) -> str:
+    names = {i.id: i.title for day in plan.days for i in day.items}
+    names |= {c.id: c.label for c in plan.checklist}
+    names |= {o.id: o.summary for o in plan.transport_options}
+    names |= {a.id: a.name for a in plan.accommodation}
+    named = ID_PATTERN.sub(lambda match: names.get(match[0], ""), text)
+    return re.sub(r" +([.,;:!?])", r"\1", re.sub(r" {2,}", " ", named)).strip()
 
 
 # The reply to an edit: what changed, what was kept from before, and what to ask next. Questions
