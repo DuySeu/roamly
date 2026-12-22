@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -28,12 +28,12 @@ from tests.integration.test_discover_flow import card, suggest_answer
 HITS = [SearchHit("Beach guide", "https://example.com/b", "Krabi is dry in December.")]
 
 
-# A client on an app whose chat runs against the scripted rig
+# A client on an app whose chat runs against the scripted rig, on the rig's fixed clock
 def chat_client(
     pool: ConnectionPool, script: Sequence[str | Exception], **env: str
 ) -> tuple[TestClient, Rig]:
     rig = Rig(pool, script, FakeSearch(default=HITS))
-    app = make_app(pool, load_settings({**ENV, **env}))
+    app = make_app(pool, load_settings({**ENV, **env}), now=lambda: NOW)
     app.dependency_overrides[get_chat_deps] = lambda: rig.deps
     return TestClient(app, raise_server_exceptions=False), rig
 
@@ -138,7 +138,8 @@ def test_chat_over_daily_name_cap_returns_429(db_pool, db_conn, conversation):
 def test_chat_while_the_ai_quota_is_blocked_returns_429_quota_exhausted(
     db_pool, db_conn, conversation
 ):
-    quota.block(db_conn, "openrouter", NOW + timedelta(days=30), "daily cap")
+    # Postgres compares the block with its own clock, so it must end after the real now
+    quota.block(db_conn, "openrouter", datetime.now(UTC) + timedelta(days=30), "daily cap")
     client, _ = chat_client(db_pool, [])
     response = client.post("/chat", json={"conversation_id": str(conversation.id), "content": "hi"})
     assert response.status_code == 429
