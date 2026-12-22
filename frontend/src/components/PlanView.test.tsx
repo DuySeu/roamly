@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { Plan, Trip } from "../api/api.types.ts";
+import type { Plan, PlanItem, Trip } from "../api/api.types.ts";
 import { apiUrl } from "../api/client.ts";
 import { ABROAD_TRIP_ID, DOMESTIC_TRIP_ID } from "../mocks/fixtures.ts";
 import { mockDb } from "../mocks/mockDb.ts";
@@ -24,15 +24,18 @@ function renderPlan(trip: Trip & { plan: Plan }, tab: PlanTab = "itinerary", onT
 }
 
 describe("PlanView", () => {
-  it("renders_one_card_per_day_with_items_in_time_order", () => {
+  it("keeps_the_items_in_the_order_the_server_sent", () => {
     const trip = seeded(DOMESTIC_TRIP_ID);
-    const shuffled = { ...trip, plan: { ...trip.plan, days: trip.plan.days.map((d) => ({ ...d, items: d.items.toReversed() })) } };
-    renderPlan(shuffled);
-    const days = within(screen.getByRole("tabpanel", { name: "Itinerary" })).getAllByRole("heading", { level: 3 });
-    expect(days).toHaveLength(4);
-    const firstDay = days[0]?.closest("li") as HTMLElement;
-    const times = within(firstDay).getAllByText(/^\d\d:\d\d - \d\d:\d\d$/).map((el) => el.textContent);
-    expect(times).toEqual(["06:30 - 13:00", "14:00 - 15:00", "18:00 - 19:30"]);
+    const [first, ...rest] = trip.plan.days as [Plan["days"][number], ...Plan["days"]];
+    const [ticket, visit] = first.items as [PlanItem, PlanItem];
+    const untimed = { ...visit, id: "it_99", title: "Afternoon coffee", start_time: null, end_time: null };
+    const days = [{ ...first, items: [...first.items, untimed] }, ...rest];
+    renderPlan({ ...trip, plan: { ...trip.plan, days } });
+    const cards = within(screen.getByRole("tabpanel", { name: "Itinerary" })).getAllByRole("heading", { level: 3 });
+    expect(cards).toHaveLength(4);
+    const titles = within(cards[0]?.closest("li") as HTMLElement).getAllByRole("listitem").map((li) => li.textContent);
+    expect(titles.at(-1)).toContain("Afternoon coffee");
+    expect(titles[0]).toContain(ticket.title);
   });
 
   it("shows how to get to an item", () => {

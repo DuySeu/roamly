@@ -194,49 +194,47 @@ export function PlanView({ trip, tab, onTabChange, actions }: Props) {
                   )}
                 </div>
                 <ul className="divide-y divide-border border-t border-border">
-                  {day.items
-                    .toSorted((a, b) => (a.start_time ?? "").localeCompare(b.start_time ?? ""))
-                    .map((item) => {
-                      const Icon = categoryIcon(item.category, item.transport_mode);
-                      const WayIcon = categoryIcon("transport", item.transport_mode);
-                      return (
-                        <li key={item.id} className="grid min-h-14 grid-cols-[20px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 py-3 sm:grid-cols-[112px_20px_minmax(0,1fr)_auto] sm:gap-y-0">
-                          <span className="col-span-full font-mono text-sm whitespace-nowrap text-muted-foreground sm:col-span-1 sm:pt-0.5">
-                            {item.start_time ?? ""}
-                            {item.end_time ? ` - ${item.end_time}` : ""}
-                          </span>
-                          <Icon size={20} strokeWidth={1.75} className="mt-0.5 text-muted-foreground" aria-label={t(`category.${item.category}`)} />
-                          <div className={BODY}>
-                            <p className={ITEM_TITLE}>
-                              {item.title}
-                              {item.status !== "planned" && (
-                                <span className={item.status === "paid" ? BADGE.accent : BADGE.secondary}>
-                                  {t(`itemStatus.${item.status}`)}
-                                </span>
-                              )}
-                            </p>
-                            {item.location && <p className={MUTED_SMALL}>{item.location}</p>}
-                            {item.getting_there && (
-                              <p className={`${MUTED_SMALL} flex items-center gap-1`}>
-                                {item.transport_mode && <WayIcon size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />}
-                                {item.getting_there}
-                              </p>
+                  {day.items.map((item) => {
+                    const Icon = categoryIcon(item.category, item.transport_mode);
+                    const WayIcon = categoryIcon("transport", item.transport_mode);
+                    return (
+                      <li key={item.id} className="grid min-h-14 grid-cols-[20px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 py-3 sm:grid-cols-[112px_20px_minmax(0,1fr)_auto] sm:gap-y-0">
+                        <span className="col-span-full font-mono text-sm whitespace-nowrap text-muted-foreground sm:col-span-1 sm:pt-0.5">
+                          {item.start_time ?? ""}
+                          {item.end_time ? ` - ${item.end_time}` : ""}
+                        </span>
+                        <Icon size={20} strokeWidth={1.75} className="mt-0.5 text-muted-foreground" aria-label={t(`category.${item.category}`)} />
+                        <div className={BODY}>
+                          <p className={ITEM_TITLE}>
+                            {item.title}
+                            {item.status !== "planned" && (
+                              <span className={item.status === "paid" ? BADGE.accent : BADGE.secondary}>
+                                {t(`itemStatus.${item.status}`)}
+                              </span>
                             )}
-                            {item.note && <p className="text-sm">{item.note}</p>}
-                          </div>
-                          <div className="col-start-2 flex flex-col items-start sm:col-start-auto sm:items-end sm:text-right [&>span]:max-sm:items-start">
-                            <Price
-                              amount={String(item.price_per_person)}
-                              currency={item.price_currency}
-                              basis={item.price_basis}
-                              sourceUrl={null}
-                              currencies={currencies}
-                              estimateStyle="symbol"
-                            />
-                          </div>
-                        </li>
-                      );
-                    })}
+                          </p>
+                          {item.location && <p className={MUTED_SMALL}>{item.location}</p>}
+                          {item.getting_there && (
+                            <p className={`${MUTED_SMALL} flex items-center gap-1`}>
+                              {item.transport_mode && <WayIcon size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />}
+                              {item.getting_there}
+                            </p>
+                          )}
+                          {item.note && <p className="text-sm">{item.note}</p>}
+                        </div>
+                        <div className="col-start-2 flex flex-col items-start sm:col-start-auto sm:items-end sm:text-right [&>span]:max-sm:items-start">
+                          <Price
+                            amount={String(item.price_per_person)}
+                            currency={item.price_currency}
+                            basis={item.price_basis}
+                            sourceUrl={null}
+                            currencies={currencies}
+                            estimateStyle="symbol"
+                          />
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </li>
             ))}

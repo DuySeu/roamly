@@ -126,6 +126,13 @@ def test_prompt_holds_plan_history_and_request_as_data():
     assert "data" in system and "Vietnamese" in system
 
 
+def test_prompt_states_the_edit_rules():
+    from core.prompts import plan_editor_prompt
+
+    for rule in ('reason "make_room"', "start_time and an end_time", "Never write an id"):
+        assert rule in plan_editor_prompt
+
+
 def test_compact_plan_lists_tips():
     plan = dalat_plan().model_copy(update={"tips": ("Bring a jacket", "Book the train early")})
     text = compact_plan(plan)

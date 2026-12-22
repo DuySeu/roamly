@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -39,10 +40,12 @@ ENV = {
 
 # App with injected services; the pool is whatever the test passes
 def make_app(
-    pool: ConnectionPool, settings: Settings | None = None, provider: str = "openrouter"
+    pool: ConnectionPool,
+    settings: Settings | None = None,
+    provider: str = "openrouter",
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> FastAPI:
     settings = settings or load_settings(ENV)
-    now = lambda: datetime.now(UTC)  # noqa: E731
     router = ModelRouter(
         llm=FakeProvider([], name=provider),
         models={},

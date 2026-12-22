@@ -618,6 +618,26 @@ def test_unchanged_value_says_so(db_pool, db_conn, conversation, ready_trip):
     assert get_trip(db_conn, ready_trip.id).plan_revision == 1
 
 
+def test_checklist_that_did_not_change_saves_nothing(db_pool, db_conn, conversation, ready_trip):
+    same = json.dumps(
+        {
+            "ops": [
+                {
+                    "op": "update_checklist",
+                    "items": dalat_plan().model_dump(mode="json")["checklist"],
+                }
+            ],
+            "explanation": "Áo ấm đã có trong mục ck_3.",
+        }
+    )
+    rig = Rig(db_pool, [edit_route(call("edit_checklist")), same])
+    events = rig.say(conversation.id, "thêm áo ấm vào danh sách chuẩn bị", ready_trip, 1)
+    text = spoken(events)
+    assert "plan" not in kinds(events) and get_trip(db_conn, ready_trip.id).plan_revision == 1
+    assert "đã đúng như vậy" in text and "Đã đổi" not in text and "ck_3" not in text
+    assert text.startswith("Áo ấm đã có trong mục ")
+
+
 def test_no_calls_finds_the_day_by_item(db_pool, db_conn, conversation, ready_trip):
     drop = edit_answer({"op": "remove_item", "item_id": "it_6"})
     rig = Rig(db_pool, [edit_route(), drop])

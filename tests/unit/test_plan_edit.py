@@ -141,6 +141,58 @@ def test_update_item_changes_only_the_given_fields():
     )
 
 
+# An update that only moves an item out of the way
+def make_room(item_id: str, **changes: Any) -> UpdateItem:
+    return UpdateItem(
+        op="update_item", item_id=item_id, reason="make_room", changes=ItemChanges(**changes)
+    )
+
+
+def test_make_room_may_change_only_the_times():
+    result = run(PLAN, ops_of(make_room("it_3", start_time="16:30", end_time="18:30")), REQ)
+    moved = item_of(result.plan, "it_3")
+    assert (moved.start_time, moved.end_time) == ("16:30", "18:30")
+    assert result.changed == [
+        Change("retime_item", title=moved.title, old_slot="16:00-18:00", new_slot="16:30-18:30")
+    ]
+
+
+def test_make_room_that_renames_is_rejected():
+    with pytest.raises(EditRejected) as raised:
+        run(PLAN, ops_of(make_room("it_3", start_time="16:30", title="Other")), REQ)
+    assert raised.value.errors == [
+        "update_item: it_3 only moves to make room, change nothing but its start_time and end_time"
+    ]
+
+
+def test_asked_update_of_only_times_is_also_a_retime():
+    op = UpdateItem(op="update_item", item_id="it_3", changes=ItemChanges(start_time="17:00"))
+    assert run(PLAN, ops_of(op), REQ).changed[0].kind == "retime_item"
+
+
+def test_retimed_item_moves_into_time_order():
+    result = run(PLAN, ops_of(make_room("it_3", start_time="19:30", end_time="20:30")), REQ)
+    assert [i.id for i in result.plan.days[0].items] == ["it_1", "it_2", "it_4", "it_3"]
+
+
+def test_giving_a_time_to_an_untimed_item_says_it_had_none():
+    day = PLAN.days[0]
+    untimed = day.items[2].model_copy(update={"start_time": None, "end_time": None})
+    items = (*day.items[:2], untimed, day.items[3])
+    plan = PLAN.model_copy(
+        update={"days": (day.model_copy(update={"items": items}), *PLAN.days[1:])}
+    )
+    change = run(plan, ops_of(make_room("it_3", start_time="16:00")), REQ).changed[0]
+    assert (change.old_slot, change.new_slot) == ("--:--", "16:00")
+
+
+def test_replaced_place_that_moves_keeps_its_own_old_price():
+    changes = ItemChanges(title="Quán mới", start_time="21:30", end_time="22:00")
+    result = run(PLAN, ops_of(UpdateItem(op="update_item", item_id="it_2", changes=changes)), REQ)
+    assert [i.id for i in result.plan.days[0].items][-1] == "it_2"
+    assert result.kept_prices == (KeptPrice("Quán mới", Decimal(120000), "VND", "person"),)
+
+
 def test_update_item_cannot_set_a_malformed_time():
     with pytest.raises(ValidationError):
         ItemChanges(start_time="9am")
@@ -155,7 +207,9 @@ def test_add_item_goes_in_time_order_with_a_fresh_id():
 
 
 def test_new_items_get_fresh_ids_that_do_not_collide():
-    spoof = PlanItem(id="it_1", title="Spoof", category="food", option_id="tr_1")
+    spoof = PlanItem(
+        id="it_1", title="Spoof", category="food", option_id="tr_1", start_time="10:00"
+    )
     ops = (
         AddItem(op="add_item", date=date(2026, 12, 21), item=spoof),
         AddItem(op="add_item", date=date(2026, 12, 22), item=spoof),
@@ -168,10 +222,17 @@ def test_new_items_get_fresh_ids_that_do_not_collide():
 
 
 def test_add_item_outside_the_trip_is_rejected():
-    new = PlanItem(title="x", category="food")
+    new = PlanItem(title="x", category="food", start_time="10:00")
     with pytest.raises(EditRejected) as raised:
         run(PLAN, (AddItem(op="add_item", date=date(2026, 12, 30), item=new),), REQ)
     assert "outside the trip" in raised.value.errors[0]
+
+
+def test_add_item_without_a_start_time_is_rejected():
+    new = PlanItem(title="Cà phê", category="food")
+    with pytest.raises(EditRejected) as raised:
+        run(PLAN, ops_of(AddItem(op="add_item", date=date(2026, 12, 20), item=new)), REQ)
+    assert raised.value.errors == ["add_item: give the new item a start_time"]
 
 
 def test_move_item_to_another_day_keeps_its_id_and_orders_by_time():
@@ -357,6 +418,25 @@ def test_update_checklist_keeps_known_ids_and_assigns_new_ones():
         ("ck_2", "Thuê xe máy hai ngày", True),
         ("ck_3", "Mang ô", False),
     ]
+
+
+def test_checklist_rewritten_as_it_was_is_no_change():
+    result = run(PLAN, edit(UpdateChecklist(op="update_checklist", items=PLAN.checklist)), REQ)
+    assert result.changed == [] and result.plan.checklist == PLAN.checklist
+
+
+def test_checklist_rewritten_without_ids_is_no_change():
+    entries = tuple(c.model_copy(update={"id": ""}) for c in PLAN.checklist)
+    result = run(PLAN, edit(UpdateChecklist(op="update_checklist", items=entries)), REQ)
+    assert result.changed == [] and result.plan.checklist == PLAN.checklist
+
+
+def test_update_to_the_same_values_is_no_change():
+    old = item_of(PLAN, "it_3")
+    op = UpdateItem(
+        op="update_item", item_id="it_3", changes=ItemChanges(start_time=old.start_time)
+    )
+    assert run(PLAN, edit(op), REQ).changed == []
 
 
 def test_apply_edit_does_not_mutate_input_plan():

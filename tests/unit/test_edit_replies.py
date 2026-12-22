@@ -17,7 +17,13 @@ from domain.trip_edits import (
     start_edit,
 )
 from domain.trip_request import ProblemCode, RequestProblem
-from orchestration.edit_replies import change_line, edit_reply, problem_line, refusal
+from orchestration.edit_replies import (
+    change_line,
+    edit_reply,
+    problem_line,
+    refusal,
+    without_ids,
+)
 from tests.fixtures.builders import dalat_plan, dalat_request
 
 VI = "đổi khách sạn"
@@ -49,6 +55,17 @@ def test_request_fields_are_named_in_the_message_language():
     change = Change("update_request", fields=("language", "origin"))
     assert change_line(change, VI) == "Cập nhật chuyến đi: ngôn ngữ, nơi xuất phát"
     assert change_line(change, EN) == "Updated the trip: language, origin"
+
+
+def test_retime_line_names_both_slots():
+    change = Change("retime_item", title="Massage", old_slot="15:45-17:15", new_slot="16:30-18:00")
+    assert change_line(change, VI) == "Dời giờ Massage: 15:45-17:15 → 16:30-18:00"
+    assert change_line(change, EN) == "Moved Massage: 15:45-17:15 → 16:30-18:00"
+
+
+def test_retime_line_without_end_time():
+    change = Change("retime_item", title="Cà phê", old_slot="15:00", new_slot="16:00")
+    assert change_line(change, VI) == "Dời giờ Cà phê: 15:00 → 16:00"
 
 
 @pytest.mark.parametrize("kind", get_args(ChangeKind))
@@ -149,6 +166,25 @@ def test_explanation_comes_first_and_failure_is_said():
     text = edit_reply(set_travelers(EDIT, 5), VI, explanation="Đã thêm quán.", failed=True)
     assert text.startswith("Đã thêm quán.\n\nĐã đổi:")
     assert "Phần lịch trình chưa sửa được" in text
+
+
+def test_known_ids_become_their_names():
+    plan = dalat_plan()
+    text = without_ids("Kem đã có trong mục ck_3, giữ it_3.", plan)
+    assert (
+        text == f"Kem đã có trong mục {plan.checklist[2].label}, giữ {plan.days[0].items[2].title}."
+    )
+
+
+def test_ticket_and_stay_ids_become_their_names():
+    plan = dalat_plan()
+    text = without_ids("tr_1 / ac_1", plan)
+    assert text == f"{plan.transport_options[0].summary} / {plan.accommodation[0].name}"
+
+
+def test_unknown_id_is_dropped():
+    assert without_ids("Bỏ it_99 rồi.", dalat_plan()) == "Bỏ rồi."
+    assert without_ids("Đã bỏ it_99.", dalat_plan()) == "Đã bỏ."
 
 
 def test_refusal_names_every_reason():
