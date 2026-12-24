@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import json
+import re
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
-from domain.discovery import answer_for, first_missing_step, questionnaire_metadata
+from domain.discovery import BUDGETS, answer_for, first_missing_step, questionnaire_metadata
 
 TODAY = date(2026, 11, 21)
 FULL_DRAFT = {
@@ -16,6 +19,16 @@ FULL_DRAFT = {
     "month": "December",
     "length_days": 5,
 }
+
+
+# The buttons name the amount the form gets, so the labels must follow BUDGETS
+@pytest.mark.parametrize("language", ["en", "vi"])
+def test_budget_buttons_show_the_amount_they_set(language):
+    path = Path(__file__).parents[2] / "frontend" / "src" / "i18n" / f"{language}.json"
+    labels = json.loads(path.read_text(encoding="utf-8"))
+    for choice, (amount, _) in BUDGETS.items():
+        shown = re.search(r"~(\d+)", labels[f"questionnaire.option.{choice}"])
+        assert shown is not None and int(shown[1]) * 1_000_000 == amount
 
 
 def test_budget_choice_sets_amount_scope_and_style():

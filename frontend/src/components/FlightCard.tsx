@@ -3,15 +3,16 @@ import { createElement } from "react";
 import type { FlightCard as Flight } from "../api/api.types.ts";
 import { siteOf } from "../format/siteOf.ts";
 import { useT } from "../i18n/LanguageProvider.tsx";
-import { BADGE, CARD, TITLE } from "../styles/recipes.ts";
+import { BADGE, BUTTON, CARD, TITLE } from "../styles/recipes.ts";
 import { categoryIcon } from "./categoryIcon.ts";
 import { Price } from "./Price.tsx";
 
 const HOME_ONLY = { home: "VND", local: null, local_to_home_rate: null, rate_date: null } as const;
 const META = "flex items-center gap-2 text-sm text-muted-foreground [&>svg]:shrink-0";
 
-// One ticket option from a travel site: carrier, route, a guide price and a link to its page
-export function FlightCard({ flight }: { flight: Flight }) {
+// One ticket option from a travel site: carrier, route, a guide price, a link to its page and, with a
+// trip open, a button to use it there
+export function FlightCard({ flight, onUse }: { flight: Flight; onUse: (() => void) | null }) {
   const t = useT();
   return (
     <article className={`${CARD} flex h-full flex-col gap-3`}>
@@ -54,6 +55,11 @@ export function FlightCard({ flight }: { flight: Flight }) {
         {t("hotels.viewOn", { site: siteOf(flight.url) })}
         <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
       </a>
+      {onUse && (
+        <button type="button" className={`${BUTTON.secondary} self-start`} onClick={onUse}>
+          {t("booking.use")}
+        </button>
+      )}
     </article>
   );
 }

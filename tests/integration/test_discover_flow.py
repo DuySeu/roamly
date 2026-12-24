@@ -388,6 +388,9 @@ def test_suggest_turn_searches_then_streams_cards(db_pool, db_conn, conversation
     cards = events[-1].data["metadata"]["cards"]
     assert [(c["name"], c["source_ids"]) for c in cards] == [("Krabi", [1]), ("Da Nang", [2])]
     assert cards[0]["est_cost_per_person_vnd"] == "9000000"
+    assert cards[0]["sources"] == [
+        {"n": 1, "title": "Krabi in December", "url": "https://example.com/krabi"}
+    ]
     rows = db_conn.execute(
         "SELECT id, kind, trip_id, conversation_id, title FROM research_results ORDER BY id"
     ).fetchall()
@@ -418,6 +421,18 @@ def test_suggest_turn_searches_the_draft_queries_then_makes_one_ai_call(
     assert rig.search.calls == list(discovery_queries(draft, "en"))[:MAX_QUERIES]
     assert set(rig.search.tasks) == {"discovery"}
     assert len(rig.provider.calls) == 1
+
+
+def test_card_links_at_most_three_web_sources(db_pool, db_conn, conversation):
+    hits = [SearchHit("Odd", "ftp://example.com/x", "x")]
+    hits += [SearchHit(f"Page {n}", f"https://example.com/{n}", "x") for n in range(4)]
+    script = [
+        suggest_answer("Ideas.", card("Krabi", "TH", [1, 2, 3, 4, 5]), card("Sapa", "VN", [99]))
+    ]
+    rig = Rig(db_pool, script, FakeSearch(default=hits))
+    cards = suggest(rig, db_conn, conversation)[-1].data["metadata"]["cards"]
+    assert [s["title"] for s in cards[0]["sources"]] == ["Page 0", "Page 1", "Page 2"]
+    assert cards[1]["sources"] == []
 
 
 def test_card_with_unknown_country_is_dropped(db_pool, db_conn, conversation):

@@ -9,7 +9,7 @@ export function NewTripPage() {
   const t = useT();
   const location = useLocation();
   const [params] = useSearchParams();
-  const state = location.state as { place?: Place; missingPlace?: boolean } | null;
+  const state = location.state as { place?: Place; missingPlace?: boolean; suggestedDays?: number } | null;
 
   return (
     <div className={`${READING} flex flex-col gap-6`}>
@@ -18,6 +18,7 @@ export function NewTripPage() {
         conversationId={params.get("conversation")}
         place={state?.place ?? null}
         isMissingPlace={state?.missingPlace ?? false}
+        suggestedDays={state?.suggestedDays ?? null}
       />
     </div>
   );

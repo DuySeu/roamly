@@ -272,6 +272,8 @@ export interface SuggestionCard {
   best_months: string[];
   highlights: string[];
   source_ids: number[];
+  // The pages behind the card, up to 3; absent on messages saved before cards carried links
+  sources?: CitedSource[];
 }
 
 // A booking or ticket site's search, filled by the server with the place, dates and travellers

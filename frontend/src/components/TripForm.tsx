@@ -28,6 +28,8 @@ type FieldKey = keyof TripFormErrors;
 interface Props {
   initialValues: TripFormValues;
   initialErrors?: TripFormErrors;
+  // Shown by the date fields when the form opened without a start date
+  suggestedDays?: number | null;
   isBare?: boolean;
   submit: { isPending: boolean; error: ApiError | null };
   submitLabel?: MessageKey;
@@ -40,6 +42,7 @@ interface Props {
 export function TripForm({
   initialValues,
   initialErrors = {},
+  suggestedDays = null,
   isBare = false,
   submit,
   submitLabel = "form.submit",
@@ -64,6 +67,7 @@ export function TripForm({
   const grouped = (digits: string) => (digits ? new Intl.NumberFormat(locale(lang)).format(Number(digits)) : "");
   const toDigits = (typed: string) => typed.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
   const budgetDisplay = grouped(values.budget_amount);
+  const daysHint = suggestedDays !== null && !initialValues.start_date;
   const showStay = !hasNoNights(values);
   const submitKey = submit.error ? errorKey(submit.error) : null;
   const isQuota = submit.error?.code === "quota_exhausted" || submit.error?.code === "rate_limited";
@@ -237,6 +241,7 @@ export function TripForm({
           />
           {errorFor("end_date")}
         </div>
+        {daysHint && <p className={`${HELP} sm:col-span-2`}>{t("form.suggestedDays", { count: suggestedDays })}</p>}
       </div>
 
       <div className={PAIR}>

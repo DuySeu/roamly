@@ -2,7 +2,7 @@ import { ExternalLink, MapPin, Star } from "lucide-react";
 import type { HotelCard as Hotel } from "../api/api.types.ts";
 import { siteOf } from "../format/siteOf.ts";
 import { useT } from "../i18n/LanguageProvider.tsx";
-import { BADGE, CARD, TITLE } from "../styles/recipes.ts";
+import { BADGE, BUTTON, CARD, TITLE } from "../styles/recipes.ts";
 import { BookingLinks } from "./BookingLinks.tsx";
 import { Price } from "./Price.tsx";
 
@@ -10,8 +10,8 @@ const HOME_ONLY = { home: "VND", local: null, local_to_home_rate: null, rate_dat
 const META = "flex items-center gap-2 text-sm text-muted-foreground [&>svg]:shrink-0";
 
 // One hotel from a booking site: stars, area, a guide price per night, links to its live price on
-// booking sites and a link to the page it was found on
-export function HotelCard({ hotel }: { hotel: Hotel }) {
+// booking sites, a link to the page it was found on and, with a trip open, a button to use it there
+export function HotelCard({ hotel, onUse }: { hotel: Hotel; onUse: (() => void) | null }) {
   const t = useT();
 
   return (
@@ -60,6 +60,11 @@ export function HotelCard({ hotel }: { hotel: Hotel }) {
         {t("hotels.sourceOn", { site: siteOf(hotel.url) })}
         <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
       </a>
+      {onUse && (
+        <button type="button" className={`${BUTTON.secondary} self-start`} onClick={onUse}>
+          {t("booking.use")}
+        </button>
+      )}
     </article>
   );
 }

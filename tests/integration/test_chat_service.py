@@ -584,6 +584,23 @@ def test_replan_keeps_the_transport_named_with_it(db_pool, db_conn, conversation
     assert (trip.origin, trip.transport) == (ready_trip.origin, ready_trip.transport)
 
 
+def test_a_ticket_card_puts_its_company_and_price_in_the_plan(
+    db_pool, db_conn, conversation, ready_trip
+):
+    ticket = call(
+        "set_transport", leg="outbound", mode="flight", company="Vietnam Airlines", price=1290000
+    )
+    rig = Rig(db_pool, [edit_route(ticket)])
+    said = "Đổi chiều đi sang máy bay của Vietnam Airlines, giá 1.290.000 VND một người"
+    rig.say(conversation.id, said, ready_trip, 1)
+
+    trip = get_trip(db_conn, ready_trip.id)
+    assert trip.plan_revision == 2 and trip.plan is not None
+    [option] = [o for o in trip.plan["transport_options"] if o["leg"] == "outbound"]
+    assert "Vietnam Airlines" in option["summary"]
+    assert float(option["price_per_person"]) == 1290000
+
+
 def test_replan_alone_keeps_the_current_plan(db_pool, db_conn, conversation, ready_trip):
     rig = Rig(db_pool, [edit_route(call("replan", language="en"))])
     events = rig.say(conversation.id, "Write the plan in English", ready_trip, 1)

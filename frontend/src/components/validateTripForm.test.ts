@@ -81,6 +81,13 @@ describe("validateTripForm", () => {
     expect(values).toMatchObject({ start_date: "2026-12-10", end_date: "2026-12-13", travelers: 4 });
   });
 
+  it("card_length_sets_the_end_date_only_when_the_draft_has_none", () => {
+    const start = { start_date: "2027-07-10", length_days: 7 };
+    expect(fromDraft(start, null, undefined, 4).end_date).toBe("2027-07-13");
+    expect(fromDraft({ ...start, end_date: "2027-07-12" }, null, undefined, 4).end_date).toBe("2027-07-12");
+    expect(fromDraft({}, null, undefined, 4).end_date).toBe("");
+  });
+
   it("from_draft_with_only_a_month_leaves_dates_empty", () => {
     expect(fromDraft({ month: "2026-12" }, null)).toMatchObject({ start_date: "", end_date: "" });
   });

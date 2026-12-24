@@ -135,6 +135,10 @@ export const SUGGESTION_CARDS: SuggestionCard[] = [
     best_months: ["December", "January", "February", "March"],
     highlights: ["Langbiang", "Night market", "Coffee farms"],
     source_ids: [1, 2],
+    sources: [
+      { n: 1, title: "Đà Lạt in December", url: "https://vnexpress.net/da-lat" },
+      { n: 2, title: null, url: "https://dalat.example.com/guide" },
+    ],
   },
   {
     name: "Phú Quốc",

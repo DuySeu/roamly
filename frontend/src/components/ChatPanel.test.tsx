@@ -174,6 +174,69 @@ describe("ChatPanel", () => {
     expect(screen.getByText("Prices will show in VND and THB")).toBeInTheDocument();
   });
 
+  it("suggestion_card_shows_its_source_links_or_says_there_is_none", async () => {
+    renderApp(`/chat/${SEED_CONVERSATION_ID}`);
+    const card = within(await screen.findByRole("article", { name: "Đà Lạt" }));
+    expect(card.getByRole("link", { name: "Đà Lạt in December" })).toHaveAttribute("href", "https://vnexpress.net/da-lat");
+    expect(card.getByRole("link", { name: "dalat.example.com" })).toHaveAttribute("href", "https://dalat.example.com/guide");
+    expect(within(screen.getByRole("article", { name: "Chiang Mai" })).getByText("No source for this suggestion yet")).toBeInTheDocument();
+  });
+
+  it("suggestion_card_carries_its_length_and_searches_in_the_ui_language", async () => {
+    const languages: (string | null)[] = [];
+    server.events.on("request:start", ({ request }) => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith("/places")) languages.push(url.searchParams.get("language"));
+    });
+    seeded().request_draft = { start_date: "2027-07-10" };
+    const first = renderApp(`/chat/${SEED_CONVERSATION_ID}`, { lang: "vi" });
+    await first.user.click(within(await screen.findByRole("article", { name: "Đà Lạt" })).getByRole("button"));
+    expect(await screen.findByLabelText("Ngày về")).toHaveValue("2027-07-13");
+    expect(screen.queryByText("Gợi ý: 4 ngày")).not.toBeInTheDocument();
+    expect(languages[0]).toBe("vi");
+    server.events.removeAllListeners();
+    first.unmount();
+
+    seeded().request_draft = {};
+    const second = renderApp(`/chat/${SEED_CONVERSATION_ID}`, { lang: "vi" });
+    await second.user.click(within(await screen.findByRole("article", { name: "Đà Lạt" })).getByRole("button"));
+    expect(await screen.findByText("Gợi ý: 4 ngày")).toBeInTheDocument();
+    expect(screen.getByLabelText("Ngày về")).toHaveValue("");
+  });
+
+  it("booking_cards_have_no_use_button_without_a_trip", async () => {
+    addMessage("booking_search", { kind: "hotel", status: "results", query: "", dates: null, cards: HOTEL_CARDS });
+    renderApp(`/chat/${SEED_CONVERSATION_ID}`);
+    await screen.findByRole("heading", { name: "Mercure Hai Phong" });
+    expect(screen.queryByRole("button", { name: "Use for this trip" })).not.toBeInTheDocument();
+  });
+
+  it("use_for_this_trip_fills_the_composer_and_sends_nothing", async () => {
+    const { user } = renderApp(`/trips/${DOMESTIC_TRIP_ID}`, { lang: "vi" });
+    await user.click(await screen.findByRole("button", { name: "Hỏi về kế hoạch này" }));
+    const box = screen.getByRole("textbox", { name: "Tin nhắn" });
+    const watch = watchChatBodies();
+    await user.type(box, "khách sạn ở Hải Phòng{Enter}");
+    await screen.findByRole("heading", { name: "Mercure Hai Phong" });
+    await waitFor(() => expect(screen.getByRole("log")).toHaveAttribute("aria-busy", "false"));
+    const use = (name: string) =>
+      user.click(within(screen.getByRole("heading", { name }).closest("article") as HTMLElement).getByRole("button", { name: "Dùng cho chuyến này" }));
+    await use("Mercure Hai Phong");
+    expect(box).toHaveValue("Đổi khách sạn thành Mercure Hai Phong, giá 1.450.000 VND một đêm");
+    expect(box).toHaveFocus();
+    await use("The Light Hotel");
+    expect(box).toHaveValue("Đổi khách sạn thành The Light Hotel");
+    await user.clear(box);
+    await user.type(box, "vé máy bay{Enter}");
+    await screen.findByRole("heading", { name: "Vietnam Airlines" });
+    await waitFor(() => expect(screen.getByRole("log")).toHaveAttribute("aria-busy", "false"));
+    await use("Vietnam Airlines");
+    expect(box).toHaveValue("Đổi chiều đi sang máy bay của Vietnam Airlines, giá 1.290.000 VND một người");
+    expect(watch.bodies).toHaveLength(2);
+    expect(mockDb.trips.find((trip) => trip.id === DOMESTIC_TRIP_ID)?.plan_revision).toBe(1);
+    watch.stop();
+  });
+
   it("suggestion_card_without_a_place_match_asks_to_pick_from_search", async () => {
     server.use(http.get(apiUrl("/places"), () => HttpResponse.json({ success: true, data: [], error: null, meta: null })));
     const { user } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);
@@ -444,7 +507,7 @@ describe("ChatPanel", () => {
     });
     renderApp(`/chat/${SEED_CONVERSATION_ID}`, { lang: "vi" });
     const card = within(await screen.findByRole("region", { name: "Vài câu hỏi về chuyến đi" }));
-    expect(card.getByText("Tiết kiệm")).toBeInTheDocument();
+    expect(card.getByText("Tiết kiệm · ~3 triệu/người")).toBeInTheDocument();
     expect(card.getByText("3-4 người")).toBeInTheDocument();
     expect(card.queryByRole("button")).not.toBeInTheDocument();
   });
