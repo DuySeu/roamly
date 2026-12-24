@@ -179,7 +179,10 @@ def test_discovery_flow_opens_a_card_takes_an_answer_then_suggests(db_pool, db_c
     assert [c["name"] for c in cards] == ["Krabi"]
     assert len(rig.provider.calls) == 3  # one router call, for the first message only
     last = messages.recent_messages(db_conn, conversation.id, 1)[-1]
-    assert (last.intent, last.metadata) == ("discover", {"kind": "suggestions", "cards": cards})
+    assert (last.intent, last.metadata) == (
+        "discover",
+        {"kind": "suggestions", "search": "ok", "cards": cards},
+    )
 
 
 def test_get_conversation_returns_metadata_not_suggestions(db_pool, db_conn, conversation):
@@ -555,6 +558,15 @@ def test_patch_cancel_on_a_questionnaire_conflicts(db_pool, db_conn, conversatio
         f"/conversations/{conversation.id}/messages/{card_row.id}", json={"status": "canceled"}
     )
     assert response.status_code == 409
+
+
+def test_chat_language_picks_the_fixed_reply_and_is_checked(db_pool, conversation):
+    client, _ = chat_client(db_pool, [route("hotel_search")])
+    events = send(client, conversation.id, "tim khach san", language="vi")
+    text = "".join(data["text"] for name, data in events if name == "token")
+    assert text == "Bạn định nhận phòng và trả phòng ngày nào?"
+    body = {"conversation_id": str(conversation.id), "content": "hi", "language": "fr"}
+    assert client.post("/chat", json=body).status_code == 422
 
 
 @pytest.mark.parametrize("default_origin", ["", "   ", "x" * 201])

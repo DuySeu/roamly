@@ -35,6 +35,7 @@ export function HotelCard({ hotel }: { hotel: Hotel }) {
         <div className="flex flex-col gap-1">
           <Price amount={String(hotel.price_per_night)} currency={hotel.price_currency} basis="estimate" sourceUrl={null} currencies={HOME_ONLY} />
           <span className="text-sm text-muted-foreground">{t("hotels.perNight")}</span>
+          <span className="text-sm text-muted-foreground">{t("booking.guidePrice")}</span>
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">{t("hotels.noPrice")}</p>

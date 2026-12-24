@@ -6,6 +6,8 @@ import { type MessageKey, useT } from "../i18n/LanguageProvider.tsx";
 import { BANNER, BUTTON } from "../styles/recipes.ts";
 
 const FILENAME = /filename="?([^";]+)"?/;
+// The real name with its accents (RFC 5987); the plain one above has them folded away
+const FILENAME_UTF8 = /filename\*=UTF-8''([^;]+)/i;
 
 interface Props {
   tripId: string;
@@ -26,7 +28,9 @@ export function ExportButton({ tripId, isDisabled }: Props) {
     try {
       const response = await send(`/trips/${tripId}/export.xlsx`);
       if (!response.ok) await readEnvelope(response);
-      const name = FILENAME.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "trip.xlsx";
+      const disposition = response.headers.get("Content-Disposition") ?? "";
+      const encoded = FILENAME_UTF8.exec(disposition)?.[1];
+      const name = encoded ? decodeURIComponent(encoded) : (FILENAME.exec(disposition)?.[1] ?? "trip.xlsx");
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
       link.href = url;

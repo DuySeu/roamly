@@ -8,17 +8,16 @@ from decimal import Decimal
 
 from db.repositories.messages import MessageRow
 from db.repositories.research import SourceRow
-from domain.trip_request import VIETNAMESE_LETTER, budget_total_vnd
+from domain.trip_request import Language, budget_total_vnd
 from orchestration.state_manager import ChatContext, message_for_model
 from planning.plan_editor import compact_plan
 
 MAX_SOURCES_PER_KIND = 3
 
 
-# One of the (English, Vietnamese) texts, by whether the visitor's message looks Vietnamese.
-# ponytail: a diacritics check; Vietnamese typed without accents gets English, add a detector if it matters
-def localized(message: str, texts: tuple[str, str]) -> str:
-    return texts[1] if VIETNAMESE_LETTER.search(message) else texts[0]
+# One of the (English, Vietnamese) texts, in the language of the reply (ChatTurn.reply_language)
+def localized(language: Language, texts: tuple[str, str]) -> str:
+    return texts[1] if language == "vi" else texts[0]
 
 
 # Web text as data: angle brackets are replaced so it cannot close or open a tag

@@ -311,7 +311,8 @@ Xóa trip và mọi dữ liệu thuộc về nó. Code: `src/api/routes/trips.py
 Tải plan hiện tại dưới dạng file Excel dựng từ `data/trip-template.xlsx`. Code: `src/api/routes/exports.py:35`.
 
 - Payload: không có.
-- Output 200: file với `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. Header `Content-Disposition` có hai tên file: `filename` dạng ASCII (bỏ dấu) và `filename*` dạng UTF-8, cả hai lấy từ tên điểm đến.
+- Output 200: file với `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. Header `Content-Disposition` có hai tên file: `filename` dạng ASCII (bỏ dấu) và `filename*` dạng UTF-8, cả hai lấy từ tên điểm đến; frontend ưu tiên `filename*`.
+- Nhãn của template và nhãn do code viết theo `language` của trip (`LABELS_EN`, `src/utils/xlsx_exporter.py`). Sheet Checklist có link Booking.com của chỗ ở đang chọn (L13), thời tiết của cả chuyến (L14) và lưu ý (L15). Khi checklist dài hơn số dòng của template, dòng cuối gộp các mục còn lại: tổng tiền cùng tên và dấu tick của từng mục.
 - Lỗi: 404 khi không có trip; 409 `conflict` khi plan chưa sẵn sàng.
 
 ## Conversations
@@ -405,12 +406,12 @@ Output 200, `data` là `ConversationOut` thêm `messages`:
 
 | `intent` | `metadata` |
 |---|---|
-| `advice` | `null`; `{"clarify": true}` khi assistant hỏi lại vì chưa rõ câu hỏi; `{"searched": true, "sources": [{"n": 1, "title": "..." \| null, "url": "https://..."}]}` khi câu trả lời dựa trên tìm web (`n` là số `[n]` mà câu trả lời trích, đánh số từ 1, tối đa 5, chỉ url http(s), `[]` khi không tìm thấy gì; tin nhắn cũ có thể chỉ có `{"searched": true}`); `{"blocked": true, "guard": "travel_only" \| "denylist", "category": "off_topic" \| "prompt_injection" \| "harmful" \| "denylist" \| null}` khi guardrail chặn tin nhắn (câu trả lời cố định, không qua orchestrator) |
+| `advice` | `null`; `{"clarify": true}` khi assistant hỏi lại vì chưa rõ câu hỏi; `{"searched": true, "search": "ok" \| "empty" \| "failed" \| "quota", "sources": [{"n": 1, "title": "..." \| null, "url": "https://..."}]}` khi câu trả lời dựa trên tìm web (`n` là số `[n]` mà câu trả lời trích, đánh số từ 1, tối đa 5, chỉ url http(s), `[]` khi không tìm thấy gì; `search` cho biết lần tìm web: có kết quả, không có, lỗi, hết quota Tavily; tin nhắn cũ có thể chỉ có `{"searched": true}`); `{"blocked": true, "guard": "travel_only" \| "denylist", "category": "off_topic" \| "prompt_injection" \| "harmful" \| "denylist" \| null}` khi guardrail chặn tin nhắn (câu trả lời cố định, không qua orchestrator) |
 | `edit_plan` | `null` |
 | `discover`, thẻ hỏi nhu cầu | `{"kind": "questionnaire", "status": "open" \| "done", "step": 0-6, "answers": {...}, "choices": {...}}`; `content` là `""` |
-| `discover`, gợi ý | `{"kind": "suggestions", "cards": [...]}`, thẻ là `SuggestionCard` (`src/domain/discovery.py:58`) |
+| `discover`, gợi ý | `{"kind": "suggestions", "search": "ok" \| "empty" \| "failed" \| "quota", "cards": [...]}`; tin nhắn cũ không có `search`, thẻ là `SuggestionCard` (`src/domain/discovery.py:58`) |
 | `booking_search`, chờ ngày | `{"kind": "hotel" \| "flight", "status": "need_dates" \| "done", "query": "...", "prefill": {...}, "chosen": {...}}`; `content` là câu hỏi ngày. `prefill` là những gì thẻ điền sẵn: vé `{"origin": "...", "destination": "..." \| null, "trip_type": "round_trip" \| "one_way", "dates"?: {"depart": "YYYY-MM-DD", "return": null}}` (`dates` chỉ có khi thẻ mở vì vé khứ hồi thiếu ngày về), khách sạn `{"destination": "..." \| null}`. `chosen` chỉ có khi `done`: những gì lần tìm đã dùng, `{"dates": {...}, "origin": "..." \| null, "destination": "..." \| null}` (khách sạn không có `origin`; `dates` cùng dạng với kết quả). Thẻ lưu trước khi có hai khóa này thì không có chúng; thẻ được mở lại sau lỗi thì bỏ `chosen` |
-| `booking_search`, kết quả | `{"kind": "hotel" \| "flight", "status": "results", "query": "...", "dates": {...}, "cards": [...], "links": [{"site": "...", "url": "..."}]}`; `cards` và `links` có thể rỗng; tin nhắn lưu trước khi có link không có `links` |
+| `booking_search`, kết quả | `{"kind": "hotel" \| "flight", "status": "results", "search": "ok" \| "empty" \| "failed" \| "quota", "query": "...", "dates": {...}, "cards": [...], "links": [{"site": "...", "url": "..."}]}`; `cards` và `links` có thể rỗng; `search` khác `ok` thì `cards` rỗng và câu trả lời là câu cố định; tin nhắn cũ có thể không có `links` hoặc `search` |
 | `create_trip` | `{"status": "open" \| "created" \| "canceled", "draft": {...}, "trip_id": "uuid" \| null}`; `content` là `""` |
 
 - Thẻ hỏi nhu cầu: `step` là bước xa nhất khách đã trả lời (0 khi chưa trả lời bước nào), `answers` là các trường `RequestDraft` đã biết, `choices` ghi id nút khách bấm theo số bước (`null` khi khách nhập tay hoặc bỏ qua). Tin nhắn `ask` cũ (trước migration 0004) có `status = done`, `answers` rỗng và `content` là câu hỏi dạng text.
@@ -506,6 +507,7 @@ Payload:
 | `origin` | không | Nơi xuất phát trên thẻ vé; frontend chỉ gửi khi người dùng sửa ô này. Không gửi thì dùng `prefill.origin` của thẻ |
 | `destination` | không | Điểm đến (vé) hoặc nơi ở (khách sạn) trên thẻ; frontend chỉ gửi khi người dùng sửa ô này. Không gửi thì dùng `prefill.destination`. Không được lưu vào `request_draft`. Khi `origin` hoặc `destination` khác `prefill`, server viết lại câu tìm từ hai nơi này thay cho `query` của thẻ |
 | `default_origin` | không | Thành phố hiện tại của người dùng (từ `GET /weather/current`), 1 đến 200 ký tự; không gửi thì là "Hà Nội". Không được lưu |
+| `language` | không | Ngôn ngữ giao diện, `en` hoặc `vi`. Câu trả lời cố định dùng tiếng Việt khi `content` có chữ cái tiếng Việt, còn lại theo field này; không gửi thì là tiếng Anh |
 
 Ngày và nơi xuất phát chọn trên thẻ được ghi vào `request_draft` khi draft chưa có.
 
@@ -513,7 +515,7 @@ Nơi xuất phát được chọn theo thứ tự: nơi người dùng nói tron
 
 Thẻ được đặt `done` trước khi lưu tin nhắn của người dùng và trước khi stream bắt đầu, nên lần bấm thứ hai (cùng tab hay tab khác) nhận 409 và không lưu gì. Nếu stream lỗi hoặc bị đóng trước token đầu tiên, thẻ được mở lại (`open` hoặc `need_dates`) để bấm lần nữa.
 
-Lỗi trả về trước khi stream bắt đầu (dạng envelope JSON): 404 khi không có hội thoại, trip, hoặc thẻ không thuộc hội thoại; 409 `conflict` khi `plan_revision` đã cũ, trip chưa có plan, hoặc thẻ đã `done`; 422 khi `content` rỗng hoặc quá dài, gửi cả hai id, `booking_message_id` thiếu `dates`, hoặc ngày sai luật; 429 `rate_limited` khi vượt giới hạn chat theo IP hoặc theo user; 429 `quota_exhausted` khi hết quota OpenRouter.
+Lỗi trả về trước khi stream bắt đầu (dạng envelope JSON): 404 khi không có hội thoại, trip, hoặc thẻ không thuộc hội thoại; 409 `conflict` khi `plan_revision` đã cũ, trip chưa có plan, hoặc thẻ đã `done`; 422 khi `content` rỗng hoặc quá dài, gửi cả hai id, `booking_message_id` thiếu `dates`, hoặc ngày sai luật; 429 `rate_limited` khi vượt giới hạn chat theo IP hoặc theo user; 429 `quota_exhausted` khi hết quota OpenRouter. Hết quota Tavily không phải lỗi của chat: câu trả lời vẫn hoàn tất với `metadata.search = "quota"`.
 
 Output 200: `Content-Type: text/event-stream`. Mỗi event có dạng:
 

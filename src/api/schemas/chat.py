@@ -12,7 +12,7 @@ from db.repositories.conversations import ConversationRow
 from db.repositories.messages import MessageRow
 from domain.booking import BookingDates
 from domain.discovery import RequestDraft, merge_draft
-from domain.trip_request import PlaceText
+from domain.trip_request import Language, PlaceText
 from utils.text import clean_text
 
 MAX_MESSAGE_CHARS = 4000
@@ -92,6 +92,8 @@ class SendMessageBody(BaseModel):
     destination: PlaceText | None = None
     # The visitor's current city, the starting point when nothing else names one; never saved
     default_origin: PlaceText | None = None
+    # The interface's language, for the fixed replies to a message without Vietnamese letters
+    language: Language | None = None
 
     # One card at a time, and a booking card needs its dates
     @model_validator(mode="after")

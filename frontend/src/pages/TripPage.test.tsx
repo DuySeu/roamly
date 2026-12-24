@@ -161,7 +161,7 @@ describe("TripPage chat", () => {
     await openTripChat(user);
     await user.type(screen.getByRole("textbox", { name: "Message" }), "Is it cold at night?{Enter}");
     await expect.poll(() => bodies).toEqual([
-      { conversation_id: expect.any(String), content: "Is it cold at night?", trip_id: DOMESTIC_TRIP_ID, plan_revision: 1 },
+      { conversation_id: expect.any(String), content: "Is it cold at night?", language: "en", trip_id: DOMESTIC_TRIP_ID, plan_revision: 1 },
     ]);
     expect(bodies[0]?.conversation_id).not.toBe(SEED_CONVERSATION_ID);
     expect(mockDb.conversations).toHaveLength(before + 1);

@@ -14,7 +14,14 @@ import pytest
 from psycopg_pool import ConnectionPool
 
 from core.constants import ModelId
-from core.exceptions import Conflict, InvalidInput, NotFound, PlanConflict
+from core.exceptions import (
+    Conflict,
+    InvalidInput,
+    NotFound,
+    PlanConflict,
+    QuotaExhausted,
+    ResearchFailed,
+)
 from core.settings import load_settings
 from db.call_sink import DbCallSink
 from db.repositories.conversations import create_conversation, get_conversation, save_draft
@@ -26,6 +33,7 @@ from db.repositories.users import UserRow, claim_user
 from domain.booking import BookingDates
 from domain.budget import total_cost_vnd
 from domain.plan import Plan, Weather
+from domain.trip_request import Language
 from models.llm_factory import ProviderCallError
 from models.model_router import ModelRouter
 from orchestration.events import ChatEvent, progress_event, to_sse
@@ -162,6 +170,7 @@ class Rig:
         revision: int | None = None,
         follow_up: FollowUp | None = None,
         default_origin: str | None = None,
+        language: Language | None = None,
     ) -> list[ChatEvent]:
         with self.pool.connection() as conn:
             turn = prepare_message(
@@ -173,6 +182,7 @@ class Rig:
                 follow_up=follow_up,
                 today=NOW.date(),
                 default_origin=default_origin,
+                language=language,
             )
         return list(stream_reply(turn, self.deps))
 
@@ -691,14 +701,17 @@ def test_research_searches_once_with_router_task_text(db_pool, db_conn, conversa
     assert '<result n="1" title="Train guide"' in rig.provider.calls[1][0][0]["content"]
     last = recent_messages(db_conn, conversation.id, 2)[-1]
     source = {"n": 1, "title": "Train guide", "url": "https://example.com/t"}
-    assert (last.intent, last.metadata) == ("advice", {"searched": True, "sources": [source]})
+    assert (last.intent, last.metadata) == (
+        "advice",
+        {"searched": True, "search": "ok", "sources": [source]},
+    )
 
 
 def test_research_with_no_hits_saves_empty_sources(db_pool, db_conn, conversation):
     rig = Rig(db_pool, [route("advice", "festival"), "Nothing new."], FakeSearch(default=[]))
     rig.say(conversation.id, "Festival?")
     last = recent_messages(db_conn, conversation.id, 2)[-1]
-    assert last.metadata == {"searched": True, "sources": []}
+    assert last.metadata == {"searched": True, "search": "empty", "sources": []}
 
 
 def test_research_searches_again_only_when_first_search_is_empty(db_pool, conversation):
@@ -790,16 +803,124 @@ def test_hotel_question_takes_the_open_trip_dates(db_pool, db_conn, conversation
 
 def test_hotel_question_without_hits_saves_empty_cards(db_pool, db_conn, conversation):
     save_draft(db_conn, conversation.id, DRAFT_DATES)
-    search = FakeSearch(default=[])
-    answer = hotel_answer("Mình chưa tìm được khách sạn nào trên các trang đặt phòng.")
-    rig = Rig(db_pool, [route("hotel_search", "hotel"), answer], search)
+    step = route("hotel_search", "hotel", {"place": "Hải Phòng"})
+    rig = Rig(db_pool, [step], FakeSearch(default=[]))
     events = rig.say(conversation.id, HOTEL_QUESTION)
 
-    assert events[-2].data["metadata"]["cards"] == []
-    assert "<search_results>\nnone\n</search_results>" in rig.provider.calls[1][0][0]["content"]
+    meta = events[-2].data["metadata"]
+    assert (meta["search"], meta["cards"]) == ("empty", [])
+    assert all("H%E1%BA%A3i" in link["url"] for link in meta["links"]) and meta["links"]
+    assert len(rig.provider.calls) == 1  # code writes the reply
     last = recent_messages(db_conn, conversation.id, 2)[-1]
-    assert last.intent == "booking_search"
-    assert last.metadata is not None and last.metadata["cards"] == []
+    assert (last.intent, last.metadata) == ("booking_search", meta)
+    assert last.content == (
+        "Không tìm được lựa chọn nào cho ngày này. Bạn xem trực tiếp ở các link dưới."
+    )
+
+
+SEARCH_ERRORS = [(ResearchFailed("down"), "failed"), (QuotaExhausted(NOW), "quota")]
+
+
+@pytest.mark.parametrize(("error", "status"), SEARCH_ERRORS)
+@pytest.mark.parametrize(
+    ("flow", "place"), [("hotel_search", "place"), ("flight_search", "destination")]
+)
+def test_booking_search_that_fails_says_so_and_skips_the_model(
+    db_pool, db_conn, conversation, flow, place, error, status
+):
+    save_draft(db_conn, conversation.id, DRAFT_DATES)
+    rig = Rig(db_pool, [route(flow, "q", {place: "Hải Phòng"})], FakeSearch({"q 12/2026": error}))
+    events = rig.say(conversation.id, HOTEL_QUESTION)
+    assert kinds(events)[-2:] == ["metadata", "done"] and "error" not in kinds(events)
+    assert events[-2].data["metadata"]["search"] == status
+    assert events[-2].data["metadata"]["links"]
+    assert [log.purpose for log in rig.sink.logs] == ["orchestrate"]
+    assert recent_messages(db_conn, conversation.id, 1)[-1].content == (
+        "Mình chưa tra được lúc này, chưa rõ còn chỗ hay không. "
+        "Bạn xem ở các link dưới hoặc thử lại sau."
+    )
+
+
+def test_booking_search_without_hits_or_a_place_asks_for_the_place(db_pool, db_conn, conversation):
+    save_draft(db_conn, conversation.id, DRAFT_DATES)
+    rig = Rig(db_pool, [route("flight_search", "vé rẻ")], FakeSearch(default=[]))
+    events = rig.say(conversation.id, "vé rẻ")
+    assert events[-2].data["metadata"]["links"] == []
+    assert spoken(events).endswith("Bạn muốn đi đến đâu?")
+
+
+@pytest.mark.parametrize(("error", "status"), SEARCH_ERRORS)
+def test_advice_without_a_working_search_still_answers_and_says_so(
+    db_pool, db_conn, conversation, error, status
+):
+    rig = Rig(
+        db_pool, [route("advice", "festival"), "It is in June."], FakeSearch({"festival": error})
+    )
+    events = rig.say(conversation.id, "When is the festival?")
+    assert kinds(events)[-1] == "done" and "error" not in kinds(events)
+    last = recent_messages(db_conn, conversation.id, 1)[-1]
+    assert last.content == (
+        "It is in June.\n\n"
+        "I could not search the web just now, so this answer has no checked sources."
+    )
+    assert last.metadata == {"searched": True, "search": status, "sources": []}
+    assert rig.search.calls == ["festival"]
+    prompt = rig.provider.calls[1][0][0]["content"]
+    assert "<search_results>\nunavailable\n</search_results>" in prompt
+
+
+# The orchestrator's answer for a message with two parts
+def two_steps(first: str, second: str) -> str:
+    steps = [
+        {"id": f"s{n}", "agent": agent, "task": "do it", "params": {}}
+        for n, agent in enumerate((first, second), start=1)
+    ]
+    decision = json.loads(route(first))
+    merged = {"strategy": "concat", "agent": None}
+    return json.dumps(
+        {**decision, "architecture": "parallel", "steps": steps, "aggregation": merged}
+    )
+
+
+def test_message_with_two_parts_names_the_part_that_was_done(db_pool, db_conn, conversation):
+    rig = Rig(db_pool, [two_steps("advice", "hotel_search"), "Tháng 6 [1]."])
+    rig.say(conversation.id, "Lễ hội khi nào, và tìm khách sạn giúp mình")
+    assert recent_messages(db_conn, conversation.id, 1)[-1].content == (
+        "Tháng 6 [1].\n\nMình mới làm phần trả lời câu hỏi. Bạn nhắn tiếp phần còn lại nhé."
+    )
+
+
+def test_note_on_the_rest_is_its_own_message_after_a_card(db_pool, db_conn, conversation):
+    rig = Rig(db_pool, [two_steps("hotel_search", "advice")])
+    rig.say(conversation.id, "tìm khách sạn và cho biết lễ hội")
+    card, note = recent_messages(db_conn, conversation.id, 2)
+    assert card.metadata is not None and card.metadata["status"] == "need_dates"
+    assert (note.intent, note.metadata) == ("advice", None)
+    assert note.content == "Mình mới làm phần tìm khách sạn. Bạn nhắn tiếp phần còn lại nhé."
+
+
+@pytest.mark.parametrize(
+    ("message", "language", "expected"),
+    [
+        ("tim khach san", "vi", "Bạn định nhận phòng và trả phòng ngày nào?"),
+        ("tìm khách sạn", "en", "Bạn định nhận phòng và trả phòng ngày nào?"),
+        ("find a hotel", "en", "Which dates do you want to stay?"),
+        ("tim khach san", None, "Which dates do you want to stay?"),
+    ],
+)
+def test_fixed_reply_language(db_pool, conversation, message, language, expected):
+    rig = Rig(db_pool, [route("hotel_search", "hotel")])
+    assert spoken(rig.say(conversation.id, message, language=language)) == expected
+
+
+def test_refused_edit_typed_without_accents_answers_in_the_interface_language(
+    db_pool, conversation, ready_trip
+):
+    rig = Rig(db_pool, [edit_route(call("remove_days", days=[9]))])
+    events = rig.say(
+        conversation.id, "bo ngay 9", ready_trip, ready_trip.plan_revision, language="vi"
+    )
+    assert spoken(events).startswith("Mình không thể thay đổi như vậy")
 
 
 def test_hotel_cards_with_unknown_sources_only_give_no_cards(db_pool, db_conn, conversation):
@@ -900,7 +1021,7 @@ def test_booking_follow_up_searches_with_the_chosen_dates_and_closes_the_card(
 def test_booking_follow_up_keeps_dates_the_draft_already_has(db_pool, db_conn, conversation):
     save_draft(db_conn, conversation.id, {"start_date": "2027-01-05", "origin": "Huế"})
     card = need_dates(db_conn, conversation)
-    rig = Rig(db_pool, [hotel_answer("Ok.")], FakeSearch(default=[]))
+    rig = Rig(db_pool, [hotel_answer("Ok.")], FakeSearch(default=HOTEL_HITS))
     dates = BookingDates(check_in=date(2026, 12, 20), check_out=date(2026, 12, 23))
     rig.say(conversation.id, "Search", follow_up=FollowUp(card.id, "booking", dates))
     draft = get_conversation(db_conn, conversation.id).request_draft
@@ -931,7 +1052,7 @@ def test_booking_follow_up_with_bad_dates_is_rejected_before_search(
 
 def test_second_booking_follow_up_on_the_same_card_conflicts(db_pool, db_conn, conversation):
     card = need_dates(db_conn, conversation)
-    rig = Rig(db_pool, [hotel_answer("Ok.")], FakeSearch(default=[]))
+    rig = Rig(db_pool, [hotel_answer("Ok.")], FakeSearch(default=HOTEL_HITS))
     follow_up = FollowUp(
         card.id, "booking", BookingDates(check_in=date(2026, 12, 20), check_out=date(2026, 12, 22))
     )
@@ -964,7 +1085,9 @@ def test_booking_follow_up_closes_the_card_before_the_stream_so_a_second_press_s
 def test_booking_follow_up_reopens_the_card_when_the_model_fails(db_pool, db_conn, conversation):
     card = need_dates(db_conn, conversation)
     rig = Rig(
-        db_pool, [ProviderCallError("provider_error", "ConnectError: down")], FakeSearch(default=[])
+        db_pool,
+        [ProviderCallError("provider_error", "ConnectError: down")],
+        FakeSearch(default=HITS),
     )
     dates = BookingDates(check_in=date(2026, 12, 20), check_out=date(2026, 12, 22))
     events = rig.say(conversation.id, "Search", follow_up=FollowUp(card.id, "booking", dates))
@@ -1157,7 +1280,7 @@ def test_hotel_link_uses_params_place_over_model_place(db_pool, db_conn, convers
     save_draft(db_conn, conversation.id, DRAFT_DATES)
     step = route("hotel_search", "khách sạn Huế", {"place": "Huế"})
     answer = json.dumps({"reply": "Ok.", "cards": [], "place": "Đà Nẵng"})
-    events = Rig(db_pool, [step, answer], FakeSearch(default=[])).say(conversation.id, "ks Huế")
+    events = Rig(db_pool, [step, answer]).say(conversation.id, "ks Huế")
     urls = [unquote_plus(link["url"]) for link in events[-2].data["metadata"]["links"]]
     assert urls and all("Huế" in url for url in urls)
     assert not any("Đà Nẵng" in url for url in urls)
@@ -1168,7 +1291,7 @@ def test_flight_follow_up_without_origin_uses_default_and_saves_none(
 ):
     card = need_dates(db_conn, conversation, "flight", "flights to Da Nang")
     dates = BookingDates(depart=date(2026, 12, 20))
-    rig = Rig(db_pool, [flight_answer()], FakeSearch(default=[]))
+    rig = Rig(db_pool, [flight_answer()], FakeSearch(default=FLIGHT_HITS))
     rig.say(
         conversation.id,
         "Search",
@@ -1182,7 +1305,7 @@ def test_flight_follow_up_without_origin_uses_default_and_saves_none(
 def test_flight_follow_up_takes_the_card_origin_into_the_draft(db_pool, db_conn, conversation):
     card = need_dates(db_conn, conversation, "flight", "flights to Da Nang")
     dates = BookingDates(depart=date(2026, 12, 20))
-    rig = Rig(db_pool, [flight_answer()], FakeSearch(default=[]))
+    rig = Rig(db_pool, [flight_answer()], FakeSearch(default=FLIGHT_HITS))
     rig.say(conversation.id, "Search", follow_up=FollowUp(card.id, "booking", dates, "Huế"))
     assert get_conversation(db_conn, conversation.id).request_draft == {
         "start_date": "2026-12-20",
@@ -1375,7 +1498,7 @@ def test_guard_failure_lets_the_message_through(db_pool, conversation):
 
 def test_card_follow_up_skips_the_guard(db_pool, db_conn, conversation):
     card = need_dates(db_conn, conversation)
-    rig = Rig(db_pool, [hotel_answer("Ok.")], FakeSearch(default=[]), guardrail=GUARDRAIL)
+    rig = Rig(db_pool, [hotel_answer("Ok.")], FakeSearch(default=HOTEL_HITS), guardrail=GUARDRAIL)
     dates = BookingDates(check_in=date(2026, 12, 20), check_out=date(2026, 12, 23))
     rig.say(
         conversation.id, "Search with these dates", follow_up=FollowUp(card.id, "booking", dates)
@@ -1576,7 +1699,7 @@ ROUND = BookingDates.model_validate({"depart": date(2026, 12, 20), "return": dat
 
 def test_follow_up_saves_chosen_on_the_card(db_pool, db_conn, conversation):
     card = need_dates(db_conn, conversation, "flight", "vé Hà Nội Huế", FLIGHT_PREFILL)
-    rig = Rig(db_pool, [flight_answer()], FakeSearch(default=[]))
+    rig = Rig(db_pool, [flight_answer()], FakeSearch(default=FLIGHT_HITS))
     rig.say(conversation.id, "Search", follow_up=FollowUp(card.id, "booking", ROUND))
     meta = get_message(db_conn, card.id).metadata
     assert meta is not None and meta["chosen"] == {
@@ -1589,7 +1712,7 @@ def test_follow_up_saves_chosen_on_the_card(db_pool, db_conn, conversation):
 
 def test_hotel_chosen_has_no_origin(db_pool, db_conn, conversation):
     card = need_dates(db_conn, conversation, prefill={"destination": "Đà Lạt"})
-    rig = Rig(db_pool, [hotel_answer("Ok.")], FakeSearch(default=[]))
+    rig = Rig(db_pool, [hotel_answer("Ok.")], FakeSearch(default=HOTEL_HITS))
     dates = BookingDates(check_in=date(2026, 12, 20), check_out=date(2026, 12, 23))
     rig.say(conversation.id, "Search", follow_up=FollowUp(card.id, "booking", dates))
     meta = get_message(db_conn, card.id).metadata
@@ -1598,7 +1721,7 @@ def test_hotel_chosen_has_no_origin(db_pool, db_conn, conversation):
 
 def test_follow_up_without_destination_uses_prefill(db_pool, db_conn, conversation):
     card = need_dates(db_conn, conversation, "flight", "vé Hà Nội Huế", FLIGHT_PREFILL)
-    rig = Rig(db_pool, [flight_answer()], FakeSearch(default=[]))
+    rig = Rig(db_pool, [flight_answer()], FakeSearch(default=FLIGHT_HITS))
     events = rig.say(conversation.id, "Search", follow_up=FollowUp(card.id, "booking", ROUND))
     assert "destination Huế" in rig.provider.calls[0][0][0]["content"]
     urls = [unquote_plus(link["url"]) for link in events[-2].data["metadata"]["links"]]
@@ -1614,7 +1737,7 @@ def test_changed_destination_rebuilds_the_query(db_pool, db_conn, conversation):
         FLIGHT_PREFILL,
         "Bạn định đi và về ngày nào?",
     )
-    search = FakeSearch(default=[])
+    search = FakeSearch(default=FLIGHT_HITS)
     rig = Rig(db_pool, [flight_answer()], search)
     follow_up = FollowUp(card.id, "booking", ROUND, destination="Đà Nẵng")
     events = rig.say(conversation.id, "Tìm", follow_up=follow_up)
@@ -1624,7 +1747,7 @@ def test_changed_destination_rebuilds_the_query(db_pool, db_conn, conversation):
 
 def test_changed_origin_rebuilds_the_query_in_english(db_pool, db_conn, conversation):
     card = need_dates(db_conn, conversation, "flight", "flights Hanoi Hue", FLIGHT_PREFILL)
-    search = FakeSearch(default=[])
+    search = FakeSearch(default=FLIGHT_HITS)
     rig = Rig(db_pool, [flight_answer()], search)
     rig.say(conversation.id, "Search", follow_up=FollowUp(card.id, "booking", ROUND, "Cần Thơ"))
     assert search.calls == ["flights Cần Thơ to Huế price 12/2026"]
@@ -1632,7 +1755,7 @@ def test_changed_origin_rebuilds_the_query_in_english(db_pool, db_conn, conversa
 
 def test_unchanged_places_keep_the_card_query(db_pool, db_conn, conversation):
     card = need_dates(db_conn, conversation, "flight", "vé Hà Nội Huế", FLIGHT_PREFILL)
-    search = FakeSearch(default=[])
+    search = FakeSearch(default=FLIGHT_HITS)
     rig = Rig(db_pool, [flight_answer()], search)
     follow_up = FollowUp(card.id, "booking", ROUND, "ha noi", "Hue")
     rig.say(conversation.id, "Search", follow_up=follow_up)
@@ -1644,7 +1767,7 @@ def test_follow_up_origin_falls_back_to_prefill_not_the_current_city(
 ):
     prefill = {**FLIGHT_PREFILL, "origin": "Huế", "destination": "Hà Nội"}
     card = need_dates(db_conn, conversation, "flight", "vé Huế Hà Nội", prefill)
-    rig = Rig(db_pool, [flight_answer()], FakeSearch(default=[]))
+    rig = Rig(db_pool, [flight_answer()], FakeSearch(default=FLIGHT_HITS))
     rig.say(
         conversation.id,
         "Search",
@@ -1657,7 +1780,9 @@ def test_follow_up_origin_falls_back_to_prefill_not_the_current_city(
 def test_reopened_card_drops_chosen(db_pool, db_conn, conversation):
     card = need_dates(db_conn, conversation, "flight", "vé Hà Nội Huế", FLIGHT_PREFILL)
     rig = Rig(
-        db_pool, [ProviderCallError("provider_error", "ConnectError: down")], FakeSearch(default=[])
+        db_pool,
+        [ProviderCallError("provider_error", "ConnectError: down")],
+        FakeSearch(default=HITS),
     )
     rig.say(conversation.id, "Search", follow_up=FollowUp(card.id, "booking", ROUND))
     assert get_message(db_conn, card.id).metadata == card.metadata
@@ -1665,7 +1790,7 @@ def test_reopened_card_drops_chosen(db_pool, db_conn, conversation):
 
 def test_destination_is_not_saved_to_the_draft(db_pool, db_conn, conversation):
     card = need_dates(db_conn, conversation, "flight", "vé Hà Nội Huế", FLIGHT_PREFILL)
-    rig = Rig(db_pool, [flight_answer()], FakeSearch(default=[]))
+    rig = Rig(db_pool, [flight_answer()], FakeSearch(default=FLIGHT_HITS))
     follow_up = FollowUp(card.id, "booking", ROUND, destination="Đà Nẵng")
     rig.say(conversation.id, "Search", follow_up=follow_up)
     draft = get_conversation(db_conn, conversation.id).request_draft

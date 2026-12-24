@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from agents.booking_agent import BookingAgent
-from core.exceptions import ResearchFailed
 from db.repositories import conversations, messages, research
 from db.repositories.research import SourceInput, SourceRow
 from domain.booking import (
@@ -32,6 +31,7 @@ from models.model_router import CallContext
 from orchestration.events import ChatEvent, metadata_event, progress_event, token_events
 from orchestration.prompt_text import build_prompt, localized, sources_text
 from orchestration.state_manager import ChatContext
+from orchestration.web_search import search_web
 from utils.text import fold_place
 
 if TYPE_CHECKING:
@@ -45,6 +45,28 @@ logger = logging.getLogger(__name__)
 ASK_DATES: dict[BookingKind, tuple[str, str]] = {
     "hotel": ("Which dates do you want to stay?", "Bạn định nhận phòng và trả phòng ngày nào?"),
     "flight": ("When do you want to go and come back?", "Bạn định đi và về ngày nào?"),
+}
+# The reply to a search without results, or one that could not run, as (English, Vietnamese)
+NO_RESULTS = (
+    "I found no options for these dates.",
+    "Không tìm được lựa chọn nào cho ngày này.",
+)
+SEARCH_FAILED = (
+    "I could not search just now, so I do not know whether anything is still available.",
+    "Mình chưa tra được lúc này, chưa rõ còn chỗ hay không.",
+)
+# What follows it: the links to look at, or the question for the place the links need
+SEE_LINKS = (
+    "You can check directly at the links below.",
+    "Bạn xem trực tiếp ở các link dưới.",
+)
+SEE_LINKS_OR_RETRY = (
+    "Check the links below or try again later.",
+    "Bạn xem ở các link dưới hoặc thử lại sau.",
+)
+ASK_PLACE: dict[BookingKind, tuple[str, str]] = {
+    "hotel": ("Which city or area do you want to stay in?", "Bạn muốn ở thành phố hay khu nào?"),
+    "flight": ("Where do you want to go?", "Bạn muốn đi đến đâu?"),
 }
 # The search task and the research kind of each search
 SEARCH_TASK: dict[BookingKind, Any] = {"hotel": "accommodation", "flight": "transport"}
@@ -180,7 +202,8 @@ def rebuilt_query(kind: BookingKind, origin: str, place: str | None, vietnamese:
 # Search the booking or ticket sites with the month, ask the model once with the dates, stream the
 # reply, then send the cards and the links to booking sites for these dates (each hotel card has
 # its own); the message is saved when the stream ends, fails or is closed, with the cards and links
-# only when the reply was sent whole. place is the orchestrator's place to stay or destination;
+# only when the reply was sent whole. Without hits code writes the reply and the model is not
+# asked: it says whether nothing was found or the search failed. place is the orchestrator's place to stay or destination;
 # the links take it first, then the model's, then the open trip's or the draft's
 def _search(
     data: ChatContext,
@@ -212,11 +235,7 @@ def _search(
     country = data.request.destination.country_code if data.request else None
     searched = f"{query} {month:%m/%Y}"
     yield progress_event("searching_hotels" if kind == "hotel" else "searching_flights", searched)
-    try:
-        hits = deps.search(searched, task, country)
-    except ResearchFailed as exc:
-        logger.warning("%s search failed: %s", kind, exc)
-        hits = []
+    hits, status = search_web(deps, searched, task, country)
     saved: list[SourceRow] = []
     if hits:
         with deps.pool.connection() as conn:
@@ -240,8 +259,21 @@ def _search(
         else int(draft.get("travelers") or (2 if kind == "hotel" else 1))
     )
     links: list[dict[str, str]] = []
-    yield progress_event("writing_options")
-    if kind == "hotel":
+    cards: list[dict[str, Any]] = []
+    written = 0
+    if not hits:
+        where = place or known_place
+        if where and kind == "hotel":
+            links = hotel_links(where, dates, adults)
+        elif where:
+            links = flight_links(origin, where, dates, adults)
+        said, see = (
+            (NO_RESULTS, SEE_LINKS) if status == "empty" else (SEARCH_FAILED, SEE_LINKS_OR_RETRY)
+        )
+        after = see if where else ASK_PLACE[kind]
+        reply = " ".join(localized(turn.reply_language, texts) for texts in (said, after))
+    elif kind == "hotel":
+        yield progress_event("writing_options")
         hotel = BookingAgent(deps.router).hotels(content, call_ctx)
         reply, written = hotel.reply, len(hotel.cards)
         stay = place or hotel.place.strip() or known_place
@@ -255,6 +287,7 @@ def _search(
         if stay:
             links = hotel_links(stay, dates, adults)
     else:
+        yield progress_event("writing_options")
         flight = BookingAgent(deps.router).flights(content, call_ctx)
         reply, written = flight.reply, len(flight.cards)
         cards = flight_cards_out(flight.cards, urls)
@@ -272,6 +305,7 @@ def _search(
     metadata: dict[str, Any] = {
         "kind": kind,
         "status": "results",
+        "search": status,
         "query": query,
         "dates": shown,
         "cards": [],
@@ -333,7 +367,7 @@ def _ask_dates(
     turn: ChatTurn, deps: ChatDeps, kind: BookingKind, query: str, prefill: Mapping[str, Any]
 ) -> Iterator[ChatEvent]:
     metadata = {"kind": kind, "status": "need_dates", "query": query, "prefill": dict(prefill)}
-    text = localized(turn.message.content, ASK_DATES[kind])
+    text = localized(turn.reply_language, ASK_DATES[kind])
     with deps.pool.connection() as conn:
         card = messages.add_message(
             conn, turn.conversation_id, "assistant", text, "booking_search", metadata

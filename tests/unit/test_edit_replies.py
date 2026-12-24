@@ -26,8 +26,8 @@ from orchestration.edit_replies import (
 )
 from tests.fixtures.builders import dalat_plan, dalat_request
 
-VI = "đổi khách sạn"
-EN = "change the hotel"
+VI = "vi"
+EN = "en"
 TODAY = date(2026, 12, 1)
 EDIT = start_edit(dalat_plan(), dalat_request())
 IDS = re.compile(r"\b(it|ac|tr|ck)_\d+\b")

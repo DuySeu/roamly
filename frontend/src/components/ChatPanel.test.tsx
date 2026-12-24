@@ -353,6 +353,7 @@ describe("ChatPanel", () => {
     const card = within((await screen.findByRole("heading", { name: "Mercure Hai Phong" })).closest("article") as HTMLElement);
     expect(card.getByText("4-star")).toBeInTheDocument();
     expect(card.getByText(/1,450,000/)).toBeInTheDocument();
+    expect(card.getByText("Guide price, see the site for the current one")).toBeInTheDocument();
     const link = card.getByRole("link", { name: "Source: booking.com" });
     expect(link).toHaveAttribute("href", "https://www.booking.com/hotel/vn/mercure-hai-phong.html");
     expect(link).toHaveAttribute("target", "_blank");
@@ -564,9 +565,11 @@ describe("ChatPanel", () => {
     expect(flight.getByText("Hà Nội - Đà Nẵng")).toBeInTheDocument();
     expect(flight.getByText(/1,290,000/)).toBeInTheDocument();
     expect(flight.getByText("Estimate")).toBeInTheDocument();
+    expect(flight.getByText("Guide price, see the site for the current one")).toBeInTheDocument();
     expect(flight.getByRole("link", { name: "View on traveloka.com" })).toHaveAttribute("href", "https://www.traveloka.com/vi-vn/flight/han-dad");
     const train = within(slider.getByRole("heading", { name: "Vietnam Railways" }).closest("article") as HTMLElement);
     expect(train.getByText("No price shown")).toBeInTheDocument();
+    expect(train.queryByText(/Guide price/)).toBeNull();
     expect(mockDb.messages.at(-1)).toMatchObject({ intent: "booking_search", metadata: { kind: "flight", status: "results" } });
   });
 
@@ -786,6 +789,15 @@ describe("ChatPanel with the visitor's location", () => {
     const watch = watchChatBodies();
     await user.type(composer(), "Is December cold?{Enter}");
     await waitFor(() => expect(watch.bodies.at(-1)).toMatchObject({ default_origin: CITY }));
+    watch.stop();
+  });
+
+  it("sends_the_interface_language", async () => {
+    const { user } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);
+    await screen.findByText(/three places that fit a cool/);
+    const watch = watchChatBodies();
+    await user.type(composer(), "Is December cold?{Enter}");
+    await waitFor(() => expect(watch.bodies.at(-1)).toMatchObject({ language: "en" }));
     watch.stop();
   });
 

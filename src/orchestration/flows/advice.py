@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, TypedDict
 
 from agents.advice_agent import AdviceAgent
-from core.exceptions import ResearchFailed
 from db.repositories import research
 from db.repositories.research import SourceInput, SourceRow
 from models.model_router import CallContext
-from orchestration.events import ChatEvent, progress_event
-from orchestration.prompt_text import build_prompt, data_text
+from orchestration.events import ChatEvent, progress_event, token_events
+from orchestration.prompt_text import build_prompt, data_text, localized
 from orchestration.state_manager import ChatContext, Reply
+from orchestration.web_search import NOT_SEARCHED, SearchStatus, search_web
 from service.tavily.search import SearchHit
 
 if TYPE_CHECKING:
@@ -23,7 +22,8 @@ if TYPE_CHECKING:
     from orchestration.orchestrator import ChatDeps
     from orchestration.state_manager import ChatTurn
 
-logger = logging.getLogger(__name__)
+# What the prompt gets for the results of a search that did not run
+UNAVAILABLE = "unavailable"
 
 
 # One source of a web answer as messages.metadata.sources keeps it; n is the [n] the answer cites
@@ -35,7 +35,7 @@ class CitedSource(TypedDict):
 
 # Search the web once (twice when the first search finds nothing), favouring the open trip's
 # country, keep the hits, answer from them citing each as [n]; the numbered sources go in the
-# reply's metadata
+# reply's metadata. When the search failed the answer still comes, with a line saying so under it
 def run(
     data: ChatContext,
     turn: ChatTurn,
@@ -46,15 +46,13 @@ def run(
 ) -> Iterator[ChatEvent]:
     yield progress_event("searching_web", query)
     hits: list[SearchHit] = []
+    status: SearchStatus = "empty"
     country = data.request.destination.country_code if data.request else None
     for text in (query, f"{query} travel guide"):
-        try:
-            hits = deps.search(text, "chat", country)
-        except ResearchFailed as exc:
-            logger.warning("chat search failed: %s", exc)
+        hits, status = search_web(deps, text, "chat", country)
+        if status != "empty":
             break
-        if hits:
-            break
+    is_searched = status in ("ok", "empty")
 
     # Keep the hits as sources of the trip, or of the conversation when no trip is open
     saved: list[SourceRow] = []
@@ -69,11 +67,14 @@ def run(
             )
 
     cited = cited_sources(saved)
-    reply.metadata = {"searched": True, "sources": [c for c, _ in cited]}
-    content = build_prompt(data, turn.message.content, search_results=numbered_results_text(cited))
+    reply.metadata = {"searched": True, "search": status, "sources": [c for c, _ in cited]}
+    results = numbered_results_text(cited) if is_searched else UNAVAILABLE
+    content = build_prompt(data, turn.message.content, search_results=results)
     yield progress_event("writing_answer")
     for text in AdviceAgent(deps.router).from_sources(content, call_ctx):
         yield ChatEvent("token", {"text": text})
+    if not is_searched:
+        yield from token_events(f"\n\n{localized(turn.reply_language, NOT_SEARCHED)}")
 
 
 # The http(s) sources numbered from 1 in saved order, each with its row; the model cites them as

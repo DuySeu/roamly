@@ -1,4 +1,4 @@
-"""The wording of edit_plan replies, in the language of the visitor's message; no ids reach them."""
+"""The wording of edit_plan replies, in the reply's language; no ids reach them."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from decimal import Decimal
 from domain.plan import Plan
 from domain.plan_edit import Change, ChangeKind
 from domain.trip_edits import TripEdit
-from domain.trip_request import ProblemCode, RequestProblem
+from domain.trip_request import Language, ProblemCode, RequestProblem
 from orchestration.prompt_text import localized
 
 # The ids of a plan's items, stays, transport options and checklist entries
@@ -128,19 +128,19 @@ PART_FAILED = (
 )
 
 
-# One change in the language of the visitor's message
-def change_line(change: Change, message: str) -> str:
-    return localized(message, CHANGE_LINES[change.kind]).format(
+# One change in the reply's language
+def change_line(change: Change, language: Language) -> str:
+    return localized(language, CHANGE_LINES[change.kind]).format(
         title=change.title,
         day=change.day.strftime("%d/%m/%Y") if change.day else "",
-        leg=localized(message, LEG_NAMES[change.leg]) if change.leg else "",
+        leg=localized(language, LEG_NAMES[change.leg]) if change.leg else "",
         until=change.until.strftime("%d/%m/%Y") if change.until else "",
         old=change.old,
         old_slot=change.old_slot,
         new_slot=change.new_slot,
         count=change.count,
-        rooms=localized(message, ROOMS).format(count=change.rooms) if change.rooms else "",
-        fields=", ".join(localized(message, FIELD_NAMES.get(f, (f, f))) for f in change.fields),
+        rooms=localized(language, ROOMS).format(count=change.rooms) if change.rooms else "",
+        fields=", ".join(localized(language, FIELD_NAMES.get(f, (f, f))) for f in change.fields),
     )
 
 
@@ -172,9 +172,9 @@ PROBLEM_LINES: dict[ProblemCode, tuple[str, str]] = {
 }
 
 
-# One refusal reason in the language of the visitor's message
-def problem_line(problem: RequestProblem, message: str) -> str:
-    return localized(message, PROBLEM_LINES[problem.code]).format(
+# One refusal reason in the reply's language
+def problem_line(problem: RequestProblem, language: Language) -> str:
+    return localized(language, PROBLEM_LINES[problem.code]).format(
         day=problem.day.strftime("%d/%m/%Y") if problem.day else "",
         count=problem.count,
         country=problem.country,
@@ -182,9 +182,9 @@ def problem_line(problem: RequestProblem, message: str) -> str:
 
 
 # Why a change was refused, every reason in one sentence
-def refusal(problems: Sequence[RequestProblem], message: str) -> str:
-    reasons = "; ".join(problem_line(p, message) for p in problems)
-    return localized(message, CANNOT_REQUEST).format(errors=reasons)
+def refusal(problems: Sequence[RequestProblem], language: Language) -> str:
+    reasons = "; ".join(problem_line(p, language) for p in problems)
+    return localized(language, CANNOT_REQUEST).format(errors=reasons)
 
 
 # The model's text with every id replaced by the name of what it stands for; unknown ids are dropped
@@ -201,50 +201,49 @@ def without_ids(text: str, plan: Plan) -> str:
 # about a day the model has just written, or about any day of a trip being re-planned, are left out
 def edit_reply(
     edit: TripEdit,
-    message: str,
+    language: Language,
     *,
     written: frozenset[date] = frozenset(),
     explanation: str = "",
     failed: bool = False,
     replanned: bool = False,
 ) -> str:
-    lines = "\n".join(f"- {change_line(c, message)}" for c in edit.changes)
-    parts = [explanation, f"{localized(message, CHANGED)}\n{lines}" if lines else ""]
+    lines = "\n".join(f"- {change_line(c, language)}" for c in edit.changes)
+    parts = [explanation, f"{localized(language, CHANGED)}\n{lines}" if lines else ""]
     if edit.dropped_days:
         days = ", ".join(d.strftime("%d/%m") for d in edit.dropped_days)
-        parts.append(localized(message, DROPPED).format(days=days))
-    parts.append(_kept_text(edit, message))
+        parts.append(localized(language, DROPPED).format(days=days))
+    parts.append(_kept_text(edit, language))
     if not replanned:
-        parts += _day_questions(edit, message, written)
+        parts += _day_questions(edit, language, written)
     multi_day = edit.request.end_date > edit.request.start_date
     if "set_trip_dates" in edit.queries and multi_day and not edit.plan.accommodation:
-        parts.append(localized(message, NO_STAY))
+        parts.append(localized(language, NO_STAY))
     if failed:
-        parts.append(localized(message, PART_FAILED))
+        parts.append(localized(language, PART_FAILED))
     if replanned:
-        parts.append(localized(message, REPLAN_STARTED))
+        parts.append(localized(language, REPLAN_STARTED))
     return "\n\n".join(p for p in parts if p)
 
 
 # The old prices and times still in use, with the offer to update them, then what has no price
-def _kept_text(edit: TripEdit, message: str) -> str:
-    vietnamese = localized(message, ("", "vi")) == "vi"
+def _kept_text(edit: TripEdit, language: Language) -> str:
     prices = "; ".join(
-        localized(message, KEPT_PRICE[k.unit]).format(
-            title=k.title, amount=_money(k.amount, k.currency, vietnamese)
+        localized(language, KEPT_PRICE[k.unit]).format(
+            title=k.title, amount=_money(k.amount, k.currency, language)
         )
         for k in edit.kept_prices
         if k.amount > 0
     )
-    sentences = [localized(message, KEPT_PRICES).format(prices=prices)] if prices else []
+    sentences = [localized(language, KEPT_PRICES).format(prices=prices)] if prices else []
     sentences += [
-        localized(message, KEPT_TIME).format(leg=localized(message, LEG_NAMES[leg]), time=time)
+        localized(language, KEPT_TIME).format(leg=localized(language, LEG_NAMES[leg]), time=time)
         for leg, time in edit.kept_times
     ]
     if sentences:
-        sentences.append(localized(message, KEPT_END))
+        sentences.append(localized(language, KEPT_END))
     sentences += [
-        localized(message, NO_PRICE).format(title=k.title)
+        localized(language, NO_PRICE).format(title=k.title)
         for k in edit.kept_prices
         if k.amount <= 0
     ]
@@ -252,23 +251,23 @@ def _kept_text(edit: TripEdit, message: str) -> str:
 
 
 # What may clash, where time was gained and which new days are empty, by day number
-def _day_questions(edit: TripEdit, message: str, written: frozenset[date]) -> list[str]:
+def _day_questions(edit: TripEdit, language: Language, written: frozenset[date]) -> list[str]:
     number = {day.date: n for n, day in enumerate(edit.plan.days, start=1)}
     ends = {"outbound": edit.request.start_date, "return": edit.request.end_date}
     parts = [
-        localized(message, CLASH).format(n=number[day])
+        localized(language, CLASH).format(n=number[day])
         for day in dict.fromkeys(ends[leg] for leg in edit.clashes)
         if day not in written
     ]
     parts += [
-        localized(message, GAPS[gap.leg]).format(
-            n=number[ends[gap.leg]], time=_duration(gap.minutes, message)
+        localized(language, GAPS[gap.leg]).format(
+            n=number[ends[gap.leg]], time=_duration(gap.minutes, language)
         )
         for gap in edit.gaps
         if ends[gap.leg] not in written
     ]
     empty = [
-        localized(message, DAY_NAME).format(n=number[day.date], day=day.date.strftime("%d/%m"))
+        localized(language, DAY_NAME).format(n=number[day.date], day=day.date.strftime("%d/%m"))
         for day in edit.plan.days
         if day.date in edit.new_days
         and day.date not in written
@@ -277,22 +276,22 @@ def _day_questions(edit: TripEdit, message: str, written: frozenset[date]) -> li
     if empty:
         names = ", ".join(empty)
         names = names[0].upper() + names[1:]
-        parts.append(localized(message, EMPTY_DAYS).format(days=names))
+        parts.append(localized(language, EMPTY_DAYS).format(days=names))
     return parts
 
 
 # An amount with thousands separators, "300.000 VND" in Vietnamese and "300,000 VND" in English
-def _money(amount: Decimal, currency: str, vietnamese: bool) -> str:
+def _money(amount: Decimal, currency: str, language: Language) -> str:
     text = f"{amount:,.2f}".removesuffix(".00")
-    if vietnamese:
+    if language == "vi":
         text = text.translate(str.maketrans(",.", ".,"))
     return f"{text} {currency}"
 
 
 # Minutes as hours and minutes in words
-def _duration(minutes: int, message: str) -> str:
+def _duration(minutes: int, language: Language) -> str:
     hours, rest = divmod(minutes, 60)
-    parts = [localized(message, (f"{hours} h", f"{hours} giờ"))] if hours else []
+    parts = [localized(language, (f"{hours} h", f"{hours} giờ"))] if hours else []
     if rest:
-        parts.append(localized(message, (f"{rest} min", f"{rest} phút")))
+        parts.append(localized(language, (f"{rest} min", f"{rest} phút")))
     return " ".join(parts)

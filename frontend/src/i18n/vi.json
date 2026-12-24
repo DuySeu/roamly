@@ -312,6 +312,7 @@
   "booking.stayPlace": "Nơi ở",
   "booking.search": "Tìm",
   "booking.searchMessage": "Tìm với ngày đã chọn",
+  "booking.guidePrice": "Giá tham khảo, xem trang để biết giá áp dụng",
   "booking.livePrices": "Xem giá chính xác cho ngày của bạn",
   "booking.priceOn": "Giá trên {site}",
   "booking.done": "Đã gửi ngày",

@@ -179,10 +179,10 @@ FUNCTION_PARAMS: dict[str, type[BaseModel]] = {spec.name: spec.params for spec i
 def run(
     data: ChatContext, turn: ChatTurn, deps: ChatDeps, call_ctx: CallContext, params: CallsParams
 ) -> Iterator[ChatEvent]:
-    message = turn.message.content
+    message, language = turn.message.content, turn.reply_language
     trip, request, plan = data.trip, data.request, data.plan
     if turn.plan_revision is None or trip is None or request is None or plan is None:
-        yield from token_events(localized(message, OPEN_TRIP))
+        yield from token_events(localized(language, OPEN_TRIP))
         return
 
     # Edits wait while a re-plan runs
@@ -198,7 +198,7 @@ def run(
     given = _parse(params.calls)
     named_day = None if any(given.values()) else find_day(plan, message)
     if not any(given.values()) and named_day is None:
-        yield from token_events(localized(message, ASK_WHAT))
+        yield from token_events(localized(language, ASK_WHAT))
         return
     replan = {
         key: value
@@ -215,7 +215,7 @@ def run(
         asked = dates_of(edit, [n for call in given["edit_days"] for n in call.days])
     except EditRefused as refused:
         logger.info("edit refused: %s", refused)
-        yield from token_events(refusal(refused.problems, message))
+        yield from token_events(refusal(refused.problems, language))
         return
     if "set_trip_dates" in edit.queries:
         edit = _with_new_weather(edit, deps)
@@ -245,7 +245,7 @@ def run(
             if not edit.queries:
                 if not isinstance(exc, InvalidLLMOutput | EditRejected):
                     raise
-                yield from token_events(localized(message, CANNOT_APPLY))
+                yield from token_events(localized(language, CANNOT_APPLY))
                 return
             failed = True
         else:
@@ -259,7 +259,7 @@ def run(
                 queries=(*edit.queries, "set_trip_days") if result.changed else edit.queries,
             )
     if not edit.queries and not replan:
-        parts = (explanation, localized(message, NOTHING_CHANGED))
+        parts = (explanation, localized(language, NOTHING_CHANGED))
         yield from token_events("\n\n".join(p for p in parts if p))
         return
 
@@ -269,7 +269,7 @@ def run(
         checked = check_plan(edit.plan, edit.request, frozenset(s.id for s in data.sources))
         if checked.errors:
             logger.info("edited plan breaks rules: %s", checked.errors)
-            yield from token_events(localized(message, CANNOT_APPLY))
+            yield from token_events(localized(language, CANNOT_APPLY))
             return
         edit = replace(edit, plan=_with_budget_warning(checked.plan, edit.request))
 
@@ -297,7 +297,7 @@ def run(
     yield from token_events(
         edit_reply(
             edit,
-            message,
+            language,
             written=frozenset() if failed else scope.days,
             explanation=explanation,
             failed=failed,

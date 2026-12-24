@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Conversation, ConversationDetail, FlightDates, HotelDates, Message, RequestDraft } from "./api.types.ts";
+import type { Conversation, ConversationDetail, FlightDates, HotelDates, Language, Message, RequestDraft } from "./api.types.ts";
 import { ApiError, apiRequest, readEnvelope, send } from "./client.ts";
 
 const LIST_LIMIT = 50;
@@ -161,6 +161,8 @@ export async function sendMessage(
     destination?: string;
     // The visitor's current city; left out when unknown, and the backend then uses Hà Nội
     default_origin?: string;
+    // The interface language, for the fixed replies to a message typed without Vietnamese accents
+    language: Language;
   },
   signal: AbortSignal,
 ): Promise<ReadableStream<Uint8Array>> {

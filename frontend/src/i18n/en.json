@@ -312,6 +312,7 @@
   "booking.stayPlace": "Place to stay",
   "booking.search": "Search",
   "booking.searchMessage": "Search with the dates I picked",
+  "booking.guidePrice": "Guide price, see the site for the current one",
   "booking.livePrices": "Check the live price for your dates",
   "booking.priceOn": "Price on {site}",
   "booking.done": "Dates sent",
