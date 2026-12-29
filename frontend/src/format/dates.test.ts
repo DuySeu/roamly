@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, formatDateTime, todayInVietnam, tripDays } from "./dates.ts";
+import { addDays, formatDateTime, formatMonths, todayInVietnam, tripDays } from "./dates.ts";
 
 describe("dates", () => {
   it("today_in_vietnam_is_next_day_at_1730_utc", () => {
@@ -12,6 +12,13 @@ describe("dates", () => {
 
   it("trip_days_counts_both_ends", () => {
     expect(tripDays("2026-12-20", "2026-12-23")).toBe(4);
+  });
+
+  it("format_months_joins_runs_across_the_new_year", () => {
+    const months = ["December", "January", "February", "November", "April"];
+    expect(formatMonths(months, "en")).toBe("Nov-Feb, Apr");
+    expect(formatMonths(months, "vi")).toBe("tháng 11-2, tháng 4");
+    expect(formatMonths(["mùa khô", "May"], "vi")).toBe("mùa khô, May");
   });
 
   it("add_days_crosses_the_year", () => {

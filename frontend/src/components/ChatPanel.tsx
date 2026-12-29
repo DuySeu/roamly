@@ -46,7 +46,7 @@ import { FlightCard } from "./FlightCard.tsx";
 import { HotelCard } from "./HotelCard.tsx";
 import { MessageActions } from "./MessageActions.tsx";
 import { BrandMark } from "../layout/BrandMark.tsx";
-import { SuggestionCard } from "./SuggestionCard.tsx";
+import { SuggestionList } from "./SuggestionList.tsx";
 import { DEFAULT_ORIGIN } from "./validateTripForm.ts";
 import { BANNER, BUTTON, TITLE } from "../styles/recipes.ts";
 
@@ -269,21 +269,16 @@ export function ChatPanel({ header, conversationId, trip, disabledReason, onConv
     );
   };
 
-  const renderCards = (cards: Card[]) =>
-    cards.length > 0 ? (
-      <div className="flex flex-col gap-3">
-        {cards.map((card) => (
-          <SuggestionCard key={`${card.name}-${card.country_code}`} card={card} isBusy={planCard.isPending} onPlan={planCard.mutate} />
-        ))}
-      </div>
-    ) : null;
-
   // The structured part of an assistant message, the same for a saved message and the streaming one
   const renderMetadata = (message: Message) => {
     if (message.intent === "create_trip") return renderTripForm(message);
     const meta = message.metadata;
     if (meta === null || !("kind" in meta)) return null;
-    if (meta.kind === "suggestions") return renderCards(meta.cards);
+    if (meta.kind === "suggestions") {
+      return meta.cards.length > 0 ? (
+        <SuggestionList cards={meta.cards} rankings={meta.rankings ?? []} isBusy={planCard.isPending} onPlan={planCard.mutate} />
+      ) : null;
+    }
     if (meta.kind === "questionnaire") {
       return conversationId === null ? null : (
         <DiscoverQuestionnaire

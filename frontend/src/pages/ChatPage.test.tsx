@@ -30,26 +30,27 @@ describe("ChatPage", () => {
     expect(screen.getAllByText("Where should 4 friends go in December?", { selector: "li" })).toHaveLength(1);
   });
 
-  it("discovery_suggest_now_on_the_questionnaire_shows_three_suggestion_cards", async () => {
+  it("discovery_suggest_now_on_the_questionnaire_shows_the_numbered_comparison", async () => {
     const { user } = renderApp("/chat");
     await user.type(composer(), "Give me ideas for December{Enter}");
     await user.click(await screen.findByRole("button", { name: "Suggest now" }));
-    expect(await screen.findAllByRole("button", { name: "Plan this trip" })).toHaveLength(3);
+    expect(await screen.findAllByRole("button", { name: "Plan this trip" })).toHaveLength(5);
     expect(screen.getByRole("heading", { name: "Chiang Mai" })).toBeInTheDocument();
-    expect(screen.getAllByText("Estimate").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByRole("heading", { name: "Compare 5 places" })).toBeInTheDocument();
+    expect(screen.getAllByText(/\/person \(estimate\)/)).toHaveLength(5);
   });
 
   it("has_no_new_chat_button", async () => {
     renderApp(`/chat/${mockDb.conversations[0]?.id}`);
-    await screen.findByText(/three places that fit a cool/);
+    await screen.findByText(/five places that fit a cool/);
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull();
   });
 
   it("get_ideas_link_empties_the_thread", async () => {
     const { user } = renderApp(`/chat/${mockDb.conversations[0]?.id}`);
-    await screen.findByText(/three places that fit a cool/);
+    await screen.findByText(/five places that fit a cool/);
     await user.click(screen.getByRole("link", { name: "Get ideas" }));
     expect(screen.getByText("Let's come up with ideas for your trip")).toBeInTheDocument();
-    expect(screen.queryByText(/three places that fit a cool/)).toBeNull();
+    expect(screen.queryByText(/five places that fit a cool/)).toBeNull();
   });
 });

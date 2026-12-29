@@ -35,7 +35,7 @@ const FLIGHT_PREFILL = { origin: "Hà Nội", destination: "Huế", trip_type: "
 
 // Ask the chat to plan a trip and wait for the form it answers with
 async function askToPlan(user: ReturnType<typeof renderApp>["user"]) {
-  await screen.findByText(/three places that fit a cool/);
+  await screen.findByText(/five places that fit a cool/);
   await user.type(composer(), "tạo plan trip cho tôi{Enter}");
   await screen.findByRole("combobox", { name: "Destination" });
 }
@@ -82,7 +82,7 @@ describe("ChatPanel", () => {
   it("streams_tokens_into_one_assistant_message", async () => {
     mockDb.tokenGapMs = 5;
     const { user } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);
-    await screen.findByText(/three places that fit a cool/);
+    await screen.findByText(/five places that fit a cool/);
     await user.type(composer(), "Any tips for packing?{Enter}");
     expect(composer()).toHaveValue("");
     expect(await screen.findByText(/^Good question\./)).toBeInTheDocument();
@@ -94,7 +94,7 @@ describe("ChatPanel", () => {
 
   it("message_over_4000_chars_cannot_be_sent", async () => {
     const { user } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);
-    await screen.findByText(/three places that fit a cool/);
+    await screen.findByText(/five places that fit a cool/);
     await user.click(composer());
     await user.paste("a".repeat(4001));
     expect(screen.getByText("Messages can be at most 4000 characters (4001 now).")).toBeInTheDocument();
@@ -180,6 +180,39 @@ describe("ChatPanel", () => {
     expect(card.getByRole("link", { name: "Đà Lạt in December" })).toHaveAttribute("href", "https://vnexpress.net/da-lat");
     expect(card.getByRole("link", { name: "dalat.example.com" })).toHaveAttribute("href", "https://dalat.example.com/guide");
     expect(within(screen.getByRole("article", { name: "Chiang Mai" })).getByText("No source for this suggestion yet")).toBeInTheDocument();
+  });
+
+  it("suggestions_compare_the_places_then_rank_them_by_need", async () => {
+    renderApp(`/chat/${SEED_CONVERSATION_ID}`, { lang: "vi" });
+    const title = await screen.findByRole("heading", { name: "So sánh 5 địa điểm" });
+    const card = screen.getByRole("article", { name: "Đà Lạt" });
+    expect(card).toHaveTextContent("1. Đà Lạt");
+    expect(card).toHaveTextContent("Điểm trừ: Crowded and pricier around New Year");
+    expect(card).toHaveTextContent(/4 ngày · ~3\.500\.000\s₫\/người \(ước tính\) · Đẹp nhất: tháng 12-3/);
+    const table = screen.getByRole("table", { name: "Bảng xếp hạng theo nhu cầu" });
+    expect(title.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(table).getByRole("row", { name: "Beach and sea views Phú Quốc / Nha Trang" })).toBeInTheDocument();
+  });
+
+  it("suggestions_saved_before_the_comparison_still_show_without_empty_lines", async () => {
+    const old = {
+      name: "Huế",
+      country_code: "VN",
+      why: "Quiet old capital.",
+      length_days: 3,
+      est_cost_per_person_vnd: "3000000",
+      best_months: [],
+      highlights: [],
+      source_ids: [],
+    };
+    addMessage("discover", { kind: "suggestions", cards: [old], rankings: [{ criterion: "Quiet", places: ["Hội An"] }] });
+    renderApp(`/chat/${SEED_CONVERSATION_ID}`);
+    const card = within(await screen.findByRole("article", { name: "Huế" }));
+    expect(card.getByText("Quiet old capital.")).toBeInTheDocument();
+    expect(card.queryByText(/Downside|Best:|A good fit/)).not.toBeInTheDocument();
+    expect(card.queryByRole("list")).not.toBeInTheDocument();
+    // A ranking row that names no listed place is dropped, and the table with it
+    expect(screen.queryByText("Hội An")).not.toBeInTheDocument();
   });
 
   it("suggestion_card_carries_its_length_and_searches_in_the_ui_language", async () => {
@@ -309,7 +342,7 @@ describe("ChatPanel", () => {
   it("quota_exhausted_disables_composer_with_try_again_tomorrow", async () => {
     mockDb.setQuotaBlockedUntil(new Date(Date.now() + 3_600_000).toISOString());
     const { user } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);
-    await screen.findByText(/three places that fit a cool/);
+    await screen.findByText(/five places that fit a cool/);
     await user.type(composer(), "Where else?{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("We've hit today's free AI limit. Please try again tomorrow.");
     expect(composer()).toBeDisabled();
@@ -322,7 +355,7 @@ describe("ChatPanel", () => {
       if (new URL(request.url).pathname.endsWith("/chat")) request.signal.addEventListener("abort", () => (aborted = true));
     });
     const { user, unmount } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);
-    await screen.findByText(/three places that fit a cool/);
+    await screen.findByText(/five places that fit a cool/);
     await user.type(composer(), "Any tips?{Enter}");
     await screen.findByText(/^Good/);
     const saved = mockDb.messages.length;
@@ -408,7 +441,7 @@ describe("ChatPanel", () => {
 
   it("hotel_question_shows_slider_with_source_links_after_reload", async () => {
     const { user, unmount } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);
-    await screen.findByText(/three places that fit a cool/);
+    await screen.findByText(/five places that fit a cool/);
     await user.type(composer(), "How much is a 4-star hotel in Hai Phong?{Enter}");
     await screen.findByRole("heading", { name: "Mercure Hai Phong" });
     await replySaved();
@@ -430,7 +463,7 @@ describe("ChatPanel", () => {
 
   it("hotel_card_without_price_says_no_price", async () => {
     const { user } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);
-    await screen.findByText(/three places that fit a cool/);
+    await screen.findByText(/five places that fit a cool/);
     await user.type(composer(), "khách sạn ở Hải Phòng bao nhiêu tiền?{Enter}");
     await screen.findByRole("heading", { name: "The Light Hotel" });
     await replySaved();
@@ -440,7 +473,7 @@ describe("ChatPanel", () => {
 
   it("hotel_results_link_to_the_live_price_on_booking_sites", async () => {
     const { user } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);
-    await screen.findByText(/three places that fit a cool/);
+    await screen.findByText(/five places that fit a cool/);
     await user.type(composer(), "khách sạn ở Hải Phòng bao nhiêu tiền?{Enter}");
     const card = within((await screen.findByRole("heading", { name: "Mercure Hai Phong" })).closest("article") as HTMLElement);
     expect(card.getByRole("link", { name: "Price on Booking.com" })).toHaveAttribute("href", expect.stringContaining("checkin=2026-12-20"));
@@ -460,7 +493,7 @@ describe("ChatPanel", () => {
     addMessage("create_trip", { status: "canceled", draft: [1], trip_id: null });
     renderApp(`/chat/${SEED_CONVERSATION_ID}`);
     expect(await screen.findAllByText("This trip form could not be shown.")).toHaveLength(2);
-    expect(screen.getByText(/three places that fit a cool/)).toBeInTheDocument();
+    expect(screen.getByText(/five places that fit a cool/)).toBeInTheDocument();
   });
   it("questionnaire_shows_the_first_missing_step_and_saves_a_choice", async () => {
     const { user } = renderApp("/chat");
@@ -491,7 +524,7 @@ describe("ChatPanel", () => {
     const watch = watchChatBodies();
     const cardId = savedCard()?.id;
     await user.click(card.getByRole("button", { name: "Suggest now" }));
-    expect(await screen.findAllByRole("button", { name: "Plan this trip" })).toHaveLength(3);
+    expect(await screen.findAllByRole("button", { name: "Plan this trip" })).toHaveLength(5);
     expect(watch.bodies.at(-1)).toMatchObject({ discover_message_id: cardId, content: "Suggest destinations for me" });
     expect(mockDb.messages.find((m) => m.id === cardId)?.metadata).toMatchObject({ status: "done" });
     watch.stop();
@@ -618,7 +651,7 @@ describe("ChatPanel", () => {
 
   it("flight_cards_show_route_carrier_price_and_source_link", async () => {
     const { user } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);
-    await screen.findByText(/three places that fit a cool/);
+    await screen.findByText(/five places that fit a cool/);
     await user.type(composer(), "Flight tickets from Hanoi to Da Nang{Enter}");
     await screen.findByRole("region", { name: "Tickets from travel sites" });
     await replySaved();
@@ -855,7 +888,7 @@ describe("ChatPanel with the visitor's location", () => {
   it("omits_default_origin_when_the_location_is_unknown", async () => {
     fakeIpLocation("deny");
     const { user } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);
-    await screen.findByText(/three places that fit a cool/);
+    await screen.findByText(/five places that fit a cool/);
     const watch = watchChatBodies();
     await user.type(composer(), "Is December cold?{Enter}");
     await waitFor(() => expect(watch.bodies).toHaveLength(1));
@@ -1102,7 +1135,7 @@ describe("ChatPanel with the visitor's location", () => {
       }),
     );
     const { user } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);
-    await screen.findByText(/three places that fit a cool/);
+    await screen.findByText(/five places that fit a cool/);
     await user.click(screen.getAllByRole("link", { name: "My trips" })[0] as HTMLElement);
     await user.click(await screen.findByRole("button", { name: "New trip" }));
     await screen.findByRole("dialog", { name: "Plan a new trip" });

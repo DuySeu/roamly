@@ -1,62 +1,64 @@
-import { CalendarDays, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { useId } from "react";
 import type { SuggestionCard as Card } from "../api/api.types.ts";
 import { sourceLabel } from "../chat/citations.ts";
-import { locale } from "../format/dates.ts";
+import { formatMonths, locale } from "../format/dates.ts";
+import { formatMoney } from "../format/money.ts";
 import { useLanguage, useT } from "../i18n/LanguageProvider.tsx";
-import { Price } from "./Price.tsx";
-import { BADGE, BUTTON, CARD, TITLE } from "../styles/recipes.ts";
+import { BADGE, BUTTON, TITLE } from "../styles/recipes.ts";
 
-const HOME_ONLY = { home: "VND", local: null, local_to_home_rate: null, rate_date: null } as const;
+const LINES = ["scenery", "relaxation", "experience", "downside"] as const;
 
 interface Props {
   card: Card;
+  // Its place in the list, from 1
+  number: number;
   isBusy: boolean;
   onPlan(card: Card): void;
 }
 
-// One suggested destination: why it fits, length, rough cost per person, best months, its sources, and a way to plan it
-export function SuggestionCard({ card, isBusy, onPlan }: Props) {
+// One suggested destination in the comparison list: how well it fits, what it offers and its downside,
+// then length, rough cost and best months, its sources, and a way to plan it
+export function SuggestionCard({ card, number, isBusy, onPlan }: Props) {
   const t = useT();
   const titleId = useId();
   const { lang } = useLanguage();
   const sources = card.sources ?? [];
+  const lines = LINES.filter((line) => card[line]);
   const country = new Intl.DisplayNames([locale(lang)], { type: "region" }).of(card.country_code) ?? card.country_code;
+  const facts = [
+    t("suggestion.days", { count: card.length_days }),
+    t("suggestion.cost", { amount: formatMoney(card.est_cost_per_person_vnd, "VND", lang) }),
+    card.best_months.length > 0 ? t("suggestion.bestMonths", { months: formatMonths(card.best_months, lang) }) : null,
+  ].filter(Boolean);
 
   return (
-    <article className={`${CARD} flex flex-col gap-3`} aria-labelledby={titleId}>
-      <header>
-        <h3 id={titleId} className={TITLE.section}>
-          {card.name}
-        </h3>
-        <p className="text-sm text-muted-foreground">{country}</p>
+    <article className="flex flex-col gap-2 wrap-anywhere" aria-labelledby={titleId}>
+      <header className="flex flex-col items-start gap-1">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <h3 id={titleId} className={TITLE.card}>
+            <span aria-hidden="true">{number}. </span>
+            {card.name}
+          </h3>
+          <p className="text-sm text-muted-foreground">{country}</p>
+        </div>
+        {card.fit && (
+          <p className={`${card.fit.level === "good" ? BADGE.success : BADGE.warning} py-0.5 whitespace-normal!`}>{card.fit.label}</p>
+        )}
       </header>
-      <p>{card.why}</p>
-      <dl className="flex flex-wrap items-end justify-between gap-4 [&_dd>span]:items-start">
-        <div>
-          <dt className="sr-only">{t("plan.days")}</dt>
-          <dd className="inline-flex items-center gap-2 font-medium">
-            <CalendarDays size={16} strokeWidth={1.75} aria-hidden="true" />
-            {t("suggestion.days", { count: card.length_days })}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-sm text-muted-foreground">{t("suggestion.costPerPerson")}</dt>
-          <dd>
-            <Price amount={card.est_cost_per_person_vnd} currency="VND" basis="estimate" sourceUrl={null} currencies={HOME_ONLY} />
-          </dd>
-        </div>
-      </dl>
-      <p className="text-sm text-muted-foreground">{t("suggestion.bestMonths", { months: card.best_months.join(", ") })}</p>
-      {card.highlights.length > 0 && (
-        <ul className="flex flex-wrap gap-2">
-          {card.highlights.map((highlight) => (
-            <li key={highlight} className={BADGE.muted}>
-              {highlight}
+      {lines.length > 0 ? (
+        <ul className="flex list-disc flex-col gap-1 pl-5">
+          {lines.map((line) => (
+            <li key={line}>
+              <span className="font-medium">{t(`suggestion.${line}`)}:</span> {card[line]}
             </li>
           ))}
         </ul>
+      ) : (
+        <Reasons card={card} />
       )}
+      {card.fit_if && <p className="text-sm text-muted-foreground">{t("suggestion.fitIf", { when: card.fit_if })}</p>}
+      <p className="text-sm font-medium tabular-nums">{facts.join(" · ")}</p>
       {sources.length > 0 ? (
         <div className="flex flex-col gap-1 text-sm">
           <p className="text-muted-foreground">{t("suggestion.sources")}</p>
@@ -79,9 +81,27 @@ export function SuggestionCard({ card, isBusy, onPlan }: Props) {
       ) : (
         <p className="text-sm text-muted-foreground">{t("suggestion.noSources")}</p>
       )}
-      <button type="button" className={`${BUTTON.primary} self-start`} disabled={isBusy} onClick={() => onPlan(card)}>
+      <button type="button" className={`${BUTTON.primary} mt-1 self-start`} disabled={isBusy} onClick={() => onPlan(card)}>
         {t("suggestion.plan")}
       </button>
     </article>
+  );
+}
+
+// A card without comparison lines: why it fits and its highlights
+function Reasons({ card }: { card: Card }) {
+  return (
+    <>
+      <p>{card.why}</p>
+      {card.highlights.length > 0 && (
+        <ul className="flex flex-wrap gap-2">
+          {card.highlights.map((highlight) => (
+            <li key={highlight} className={`${BADGE.muted} whitespace-normal!`}>
+              {highlight}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

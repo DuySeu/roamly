@@ -274,6 +274,21 @@ export interface SuggestionCard {
   source_ids: number[];
   // The pages behind the card, up to 3; absent on messages saved before cards carried links
   sources?: CitedSource[];
+  // The comparison fields; the backend does not send them yet, and older messages never have them
+  // good suits the visitor's main wish, other leans another way; the label says which
+  fit?: { level: "good" | "other"; label: string } | null;
+  scenery?: string | null;
+  relaxation?: string | null;
+  experience?: string | null;
+  downside?: string | null;
+  // Completes "A good fit if ..."
+  fit_if?: string | null;
+}
+
+// One need and the one or two suggested places that suit it best
+export interface SuggestionRanking {
+  criterion: string;
+  places: string[];
 }
 
 // A booking or ticket site's search, filled by the server with the place, dates and travellers
@@ -341,6 +356,8 @@ export interface QuestionnaireMeta {
 export interface SuggestionsMeta {
   kind: "suggestions";
   cards: SuggestionCard[];
+  // Not sent by the backend yet
+  rankings?: SuggestionRanking[];
 }
 // What a dates card was opened with, and what its search used once the visitor pressed Search
 export interface BookingPrefill {

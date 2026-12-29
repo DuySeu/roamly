@@ -32,7 +32,7 @@ describe("useChatStream", () => {
     });
     expect(isSent).toBe(true);
     expect(result.current.state).toEqual({ kind: "idle", hasUpdatedPlan: false });
-    expect(mockDb.messages.at(-1)?.metadata).toMatchObject({ kind: "suggestions", cards: { length: 3 } });
+    expect(mockDb.messages.at(-1)?.metadata).toMatchObject({ kind: "suggestions", cards: { length: 5 } });
   });
 
   it("stale_revision_ends_in_conflict_error_with_the_draft", async () => {
