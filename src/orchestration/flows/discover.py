@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from agents.destination_suggest_agent import DestinationSuggestAgent
-from core.exceptions import Conflict, ResearchFailed
+from core.exceptions import Conflict
 from db.repositories import conversations, messages, research
 from db.repositories.research import SourceInput
 from domain.discovery import (
@@ -36,8 +36,9 @@ from domain.trip_request import (
 from models.model_router import CallContext
 from orchestration.events import ChatEvent, metadata_event, progress_event, token_events
 from orchestration.flows.advice import cited_sources
-from orchestration.prompt_text import conversation_text, sources_text
+from orchestration.prompt_text import conversation_text, localized, sources_text
 from orchestration.state_manager import HISTORY_MESSAGES
+from orchestration.web_search import NOT_SEARCHED, SearchStatus, combined_status, search_web
 from research.queries import STYLES_VI
 from service.tavily.search import SearchHit
 
@@ -159,7 +160,7 @@ def _suggest(
     language: Language = draft_now.language or ("vi" if VIETNAMESE_LETTER.search(message) else "en")
     queries = discovery_queries(draft_now, language)[:MAX_QUERIES]
     yield progress_event("searching_web", " · ".join(queries))
-    hits = _search(deps, queries)
+    hits, status = _search(deps, queries)
     with deps.pool.connection() as conn:
         saved = research.save_sources(
             conn,
@@ -183,10 +184,13 @@ def _suggest(
     with deps.pool.connection() as conn:
         conversations.save_draft(conn, turn.conversation_id, merge_draft(known, learned))
 
-    metadata: dict[str, Any] = {"kind": "suggestions", "cards": []}
+    metadata: dict[str, Any] = {"kind": "suggestions", "search": status, "cards": []}
+    reply = result.reply
+    if status in ("failed", "quota"):
+        reply += f"\n\n{localized(turn.message.content, NOT_SEARCHED)}"
     spoken: list[str] = []
     try:
-        for event in token_events(result.reply):
+        for event in token_events(reply):
             spoken.append(event.data["text"])
             yield event
         # Each card carries its pages' links, so a saved message still opens them
@@ -209,15 +213,13 @@ def _suggest(
                 )
 
 
-# Search each query; a failed search is skipped, a repeated url is kept once
-def _search(deps: ChatDeps, queries: tuple[str, ...]) -> list[SearchHit]:
+# Search each query and say how it went; a failed search is skipped, a repeated url is kept once
+def _search(deps: ChatDeps, queries: tuple[str, ...]) -> tuple[list[SearchHit], SearchStatus]:
     hits: dict[str, SearchHit] = {}
+    statuses: list[SearchStatus] = []
     for query in queries:
-        try:
-            found = deps.search(query, "discovery")
-        except ResearchFailed as exc:
-            logger.warning("discovery search failed: %s", exc)
-            continue
+        found, status = search_web(deps, query, "discovery")
+        statuses.append(status)
         for hit in found:
             hits.setdefault(hit.url, hit)
-    return list(hits.values())
+    return list(hits.values()), combined_status(statuses)

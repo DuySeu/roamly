@@ -33,6 +33,7 @@ export function FlightCard({ flight, onUse }: { flight: Flight; onUse: (() => vo
         <div className="flex flex-col gap-1">
           <span className="text-sm text-muted-foreground">{t("flights.from")}</span>
           <Price amount={String(flight.price_from)} currency={flight.price_currency} basis="estimate" sourceUrl={null} currencies={HOME_ONLY} />
+          <span className="text-sm text-muted-foreground">{t("booking.guidePrice")}</span>
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">{t("flights.noPrice")}</p>

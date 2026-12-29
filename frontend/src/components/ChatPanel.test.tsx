@@ -449,6 +449,7 @@ describe("ChatPanel", () => {
     const card = within((await screen.findByRole("heading", { name: "Mercure Hai Phong" })).closest("article") as HTMLElement);
     expect(card.getByText("4-star")).toBeInTheDocument();
     expect(card.getByText(/1,450,000/)).toBeInTheDocument();
+    expect(card.getByText("Guide price, see the site for the current one")).toBeInTheDocument();
     const link = card.getByRole("link", { name: "Source: booking.com" });
     expect(link).toHaveAttribute("href", "https://www.booking.com/hotel/vn/mercure-hai-phong.html");
     expect(link).toHaveAttribute("target", "_blank");
@@ -660,9 +661,11 @@ describe("ChatPanel", () => {
     expect(flight.getByText("Hà Nội - Đà Nẵng")).toBeInTheDocument();
     expect(flight.getByText(/1,290,000/)).toBeInTheDocument();
     expect(flight.getByText("Estimate")).toBeInTheDocument();
+    expect(flight.getByText("Guide price, see the site for the current one")).toBeInTheDocument();
     expect(flight.getByRole("link", { name: "View on traveloka.com" })).toHaveAttribute("href", "https://www.traveloka.com/vi-vn/flight/han-dad");
     const train = within(slider.getByRole("heading", { name: "Vietnam Railways" }).closest("article") as HTMLElement);
     expect(train.getByText("No price shown")).toBeInTheDocument();
+    expect(train.queryByText(/Guide price/)).toBeNull();
     expect(mockDb.messages.at(-1)).toMatchObject({ intent: "booking_search", metadata: { kind: "flight", status: "results" } });
   });
 

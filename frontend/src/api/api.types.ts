@@ -341,9 +341,12 @@ export interface CitedSource {
   title: string | null;
   url: string;
 }
+// How a reply's web search went; absent on messages saved before it was recorded
+export type SearchStatus = "ok" | "empty" | "failed" | "quota";
 export interface AdviceMeta {
   clarify?: boolean;
   searched?: boolean;
+  search?: SearchStatus;
   sources?: CitedSource[];
 }
 export interface QuestionnaireMeta {
@@ -355,6 +358,7 @@ export interface QuestionnaireMeta {
 }
 export interface SuggestionsMeta {
   kind: "suggestions";
+  search?: SearchStatus;
   cards: SuggestionCard[];
   // Not sent by the backend yet
   rankings?: SuggestionRanking[];
@@ -373,8 +377,8 @@ export interface BookingChosen {
 }
 export type BookingMeta =
   | { kind: BookingKind; status: "need_dates" | "done"; query: string; prefill?: BookingPrefill; chosen?: BookingChosen }
-  | { kind: "hotel"; status: "results"; query: string; dates: HotelDates | null; cards: HotelCard[]; links?: BookingLink[] }
-  | { kind: "flight"; status: "results"; query: string; dates: FlightDates | null; cards: FlightCard[]; links?: BookingLink[] };
+  | { kind: "hotel"; status: "results"; search?: SearchStatus; query: string; dates: HotelDates | null; cards: HotelCard[]; links?: BookingLink[] }
+  | { kind: "flight"; status: "results"; search?: SearchStatus; query: string; dates: FlightDates | null; cards: FlightCard[]; links?: BookingLink[] };
 export interface TripFormMeta {
   status: "open" | "created" | "canceled";
   draft: RequestDraft;

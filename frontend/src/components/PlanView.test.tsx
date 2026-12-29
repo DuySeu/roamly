@@ -209,14 +209,22 @@ describe("PlanView", () => {
     server.use(
       http.get(apiUrl("/trips/:tripId/export.xlsx"), ({ request }) => {
         requested.push(new URL(request.url).pathname);
-        return new HttpResponse(new Blob(["x"]), { headers: { "Content-Disposition": 'attachment; filename="da lat.xlsx"' } });
+        return new HttpResponse(new Blob(["x"]), {
+          headers: { "Content-Disposition": "attachment; filename=\"Da Nang.xlsx\"; filename*=UTF-8''%C4%90%C3%A0%20N%E1%BA%B5ng.xlsx" },
+        });
       }),
     );
     URL.createObjectURL = () => "blob:mock";
     URL.revokeObjectURL = () => undefined;
+    const names: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download);
+    });
     const { user } = renderApp(`/trips/${DOMESTIC_TRIP_ID}`);
     await user.click(await screen.findByRole("button", { name: "Export to Excel" }));
     await expect.poll(() => requested).toEqual([`/trips/${DOMESTIC_TRIP_ID}/export.xlsx`]);
+    await expect.poll(() => names).toEqual(["Đà Nẵng.xlsx"]);
+    click.mockRestore();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

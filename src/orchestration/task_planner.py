@@ -100,14 +100,33 @@ FLOW_INTENT: Mapping[str, str] = {
 FLOW_PARAMS: Mapping[str, type[BaseModel]] = {spec.name: spec.params for spec in CATALOG}
 
 
+# What each flow does, to tell the visitor which part of a longer message was done, as (English,
+# Vietnamese)
+FLOW_WORK: Mapping[str, tuple[str, str]] = {
+    "normal_answer": ("answering your question", "trả lời câu hỏi"),
+    "advice": ("answering your question", "trả lời câu hỏi"),
+    "discover": ("suggesting places to go", "gợi ý điểm đến"),
+    "hotel_search": ("the hotel search", "tìm khách sạn"),
+    "flight_search": ("the ticket search", "tìm vé"),
+    "create_trip": ("the form for a new trip", "tạo chuyến đi"),
+    "edit_plan": ("the change to the plan", "sửa kế hoạch"),
+}
+REST_NOTE = (
+    "I have only done one part so far: {work}. Send me the rest and I will go on.",
+    "Mình mới làm phần {work}. Bạn nhắn tiếp phần còn lại nhé.",
+)
+
+
 # The one task a turn runs: the flow (always a key of FLOW_INTENT), what the classifier picked
-# ("none" when it picked nothing), the text the flow works on and its params
+# ("none" when it picked nothing), the text the flow works on, its params, and whether the message
+# asked for more than this task
 @dataclass(frozen=True)
 class Task:
     flow: str
     picked: str
     text: str
     params: BaseModel
+    has_more: bool = False
 
 
 # Ask the classifier where the message goes, with the last messages as history, plus today, the
@@ -139,4 +158,4 @@ def plan_task(decision: RoutingDecision, message: str) -> Task:
     params = (
         FLOW_PARAMS[flow].model_validate(step.params) if step and flow == picked else NoParams()
     )
-    return Task(flow, picked, text, params)
+    return Task(flow, picked, text, params, has_more=step is not None and len(decision.steps) > 1)

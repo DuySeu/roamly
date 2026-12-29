@@ -230,7 +230,7 @@ def answer_questionnaire(
 # Save the assistant message with the text streamed so far; nothing is saved without an intent
 # or text
 def save_reply(reply: Reply, turn: ChatTurn, deps: ChatDeps) -> None:
-    text = "".join(reply.parts)
+    text = "".join(reply.parts).lstrip()
     if reply.intent and text:
         with deps.pool.connection() as conn:
             messages.add_message(

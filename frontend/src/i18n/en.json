@@ -320,6 +320,7 @@
   "booking.useOutboundPrice": "Change the outbound trip to: {mode} with {carrier}, {price} VND per person",
   "booking.useReturn": "Change the return trip to: {mode} with {carrier}",
   "booking.useReturnPrice": "Change the return trip to: {mode} with {carrier}, {price} VND per person",
+  "booking.guidePrice": "Guide price, see the site for the current one",
   "booking.livePrices": "Check the live price for your dates",
   "booking.priceOn": "Price on {site}",
   "booking.done": "Dates sent",

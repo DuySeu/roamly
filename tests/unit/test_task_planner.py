@@ -12,7 +12,7 @@ from orchestration.routing_schema import (
     RoutingMeta,
     RoutingStep,
 )
-from orchestration.task_planner import Task, plan_task
+from orchestration.task_planner import FLOW_INTENT, FLOW_WORK, Task, plan_task
 
 MESSAGE = "Tìm khách sạn ở Đà Nẵng"
 META = RoutingMeta(model_id="m", attempts=1, input_tokens=0, output_tokens=0, error=None)
@@ -63,7 +63,9 @@ def test_fallback_without_steps_runs_normal_answer_on_the_message():
 def test_multi_step_decision_runs_only_the_first_step():
     steps = [step("advice", "find events"), step("edit_plan", "add them")]
     got = plan_task(decision("routed", steps), MESSAGE)
-    assert got == Task(flow="advice", picked="advice", text="find events", params=NoParams())
+    assert got == Task(
+        flow="advice", picked="advice", text="find events", params=NoParams(), has_more=True
+    )
 
 
 def test_blank_task_uses_the_message():
@@ -94,3 +96,7 @@ def test_edit_plan_step_gives_its_calls():
     assert plan_task(decision("routed", [edit]), MESSAGE).params == CallsParams(
         calls=(FunctionCall(name="set_travelers", params={"travelers": 5}),)
     )
+
+
+def test_every_flow_has_a_name_for_the_note_on_the_rest():
+    assert set(FLOW_WORK) == set(FLOW_INTENT)
