@@ -12,8 +12,8 @@ from openpyxl import Workbook, load_workbook  # type: ignore[import-untyped]
 from openpyxl.worksheet.worksheet import Worksheet  # type: ignore[import-untyped]
 
 from domain.budget import total_cost_vnd
-from domain.plan import ChecklistItem, Plan
-from domain.trip_request import TripRequest
+from domain.plan import ChecklistItem, Plan, Weather
+from domain.trip_request import VIETNAMESE_LETTER, TripRequest
 from tests.fixtures.builders import bangkok_plan, bangkok_request, dalat_plan, dalat_request
 from utils.xlsx_exporter import export_plan
 
@@ -138,7 +138,7 @@ def test_vnd_priced_transport_abroad_goes_to_checklist_row_with_vnd_unit():
     )
     assert itinerary[f"E{flight}"].value is None
     assert "2,500,000 VND per person" in itinerary[f"G{flight}"].value
-    rows = [r for r in range(3, 32) if checklist[f"B{r}"].value == "Đi lại"]
+    rows = [r for r in range(3, 32) if checklist[f"B{r}"].value == "Transport"]
     assert [(checklist[f"C{r}"].value, checklist[f"E{r}"].value) for r in rows] == [
         (5100000, "VND")
     ]
@@ -152,11 +152,11 @@ def test_checklist_lists_costs_then_items_with_trip_info_in_column_l():
         if ws[f"B{r}"].value
     ]
     assert rows == [
-        ("Đi lại", 5100000, "VND", "☐"),
-        ("Lưu trú", 3600, "THB", "☐"),
-        ("Ăn uống", 2800, "THB", "☐"),
-        ("Mua sắm", 700, "THB", "☐"),
-        ("Thăm quan", 1400, "THB", "☐"),
+        ("Transport", 5100000, "VND", "☐"),
+        ("Stay", 3600, "THB", "☐"),
+        ("Food", 2800, "THB", "☐"),
+        ("Shopping", 700, "THB", "☐"),
+        ("Sightseeing", 1400, "THB", "☐"),
         ("Travel insurance", 350000, "VND", "☐"),
         ("Check passports are valid for 6 more months", None, None, "☑"),
         ("Buy a Rabbit card for the BTS", 200, "THB", "☐"),
@@ -171,7 +171,7 @@ def test_checklist_lists_costs_then_items_with_trip_info_in_column_l():
         "Sukhumvit 11 Boutique Hotel, Sukhumvit",
     ]
     assert ws["C2"].value == "=SUM(Itinerary!E3:E82)"
-    assert ws["B2"].value == "Di chuyển/Đi lại"
+    assert ws["B2"].value == "Getting around"
 
 
 def test_trip_without_budget_writes_the_plan_cost_per_person_as_budget():
@@ -268,7 +268,7 @@ def test_summary_sheet_left_empty():
     assert filled_cells(ws) == filled_cells(template)
 
 
-def test_checklist_overflow_merges_into_khac_row():
+def test_checklist_overflow_keeps_every_name_and_tick_in_the_last_row():
     plan = bangkok_plan()
     extra = tuple(
         ChecklistItem(
@@ -276,16 +276,20 @@ def test_checklist_overflow_merges_into_khac_row():
             price_per_person=Decimal(100 * n),
             price_currency="THB" if n % 2 else "VND",
             category="service",
+            done=n == 40,
         )
         for n in range(1, 41)
     )
     plan = plan.model_copy(update={"checklist": plan.checklist + extra})
     wb = export(plan, bangkok_request())
     ws = wb["Checklist"]
-    assert ws["B31"].value == "Khác"
+    header, *names = ws["B31"].value.split("\n")
+    assert header == "Other:" and ws["B31"].alignment.wrap_text
+    assert names[-2:] == ["☐ Extra 39", "☑ Extra 40"] and ws["A31"].value == "☐"
+    listed = {ws[f"B{r}"].value for r in range(3, 31)} | {name[2:] for name in names}
+    assert {c.label for c in plan.checklist} <= listed
     assert ws["E31"].value == "VND"
     assert ws["B32"].value is None
-    assert ws["B30"].value != "Khác"
     assert abs(written_total(wb) - total_cost_vnd(plan, 2)) <= TOLERANCE
 
 
@@ -351,3 +355,42 @@ def test_walk_mode_text():
     )
     assert vi["Itinerary"][f"D{vi_row}"].value == "Đi bộ"
     assert en["Itinerary"][f"D{en_row}"].value == "Walk"
+
+
+# The Bangkok plan is in English; its own text has no Vietnamese letter
+def test_english_file_has_no_vietnamese_label():
+    content = export_plan(TEMPLATE, bangkok_plan(), bangkok_request())
+    wb = load_workbook(BytesIO(content))
+    left = [(ws.title, k, v) for ws in wb for k, v in filled_cells(ws).items()]
+    assert [x for x in left if VIETNAMESE_LETTER.search(str(x[2]))] == []
+    with zipfile.ZipFile(BytesIO(content)) as z:
+        chart = z.read("xl/charts/chart1.xml").decode()
+    assert "Spending by category" in chart and not VIETNAMESE_LETTER.search(chart)
+    # The labels inside formulas are translated, the formulas kept
+    assert wb["Itinerary"]["E2"].value == '="Price ("&IF($J$4="",$J$3,$J$4)&"/person)"'
+
+
+def test_vietnamese_file_keeps_the_template_labels():
+    template = load_workbook(TEMPLATE)["Checklist"]
+    ws = export(dalat_plan(), dalat_request())["Checklist"]
+    assert [ws[f"K{r}"].value for r in range(1, 17)] == [
+        template[f"K{r}"].value for r in range(1, 17)
+    ]
+
+
+def test_booking_link_weather_and_tips_fill_the_trip_info():
+    weather = Weather(
+        summary="Rain", temp_min_c=14.6, temp_max_c=24, precip_mm=2.5, basis="typical"
+    )
+    plan = dalat_plan()
+    days = tuple(
+        d.model_copy(update={"weather": weather if n < 2 else None})
+        for n, d in enumerate(plan.days)
+    )
+    plan = plan.model_copy(update={"days": days, "tips": ("Mang áo ấm", "Đổi tiền trước")})
+    ws = export(plan, dalat_request())["Checklist"]
+    assert ws["L13"].value == "Booking.com"
+    assert ws["L13"].hyperlink.target.startswith("https://www.booking.com/searchresults.html?")
+    assert ws["L16"].hyperlink.target == "https://www.rome2rio.com/map/"
+    assert ws["L14"].value == "15-24°C, mưa 5 mm (theo mùa)"
+    assert ws["L15"].value == "• Mang áo ấm\n• Đổi tiền trước"

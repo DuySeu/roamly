@@ -179,7 +179,10 @@ def test_discovery_flow_opens_a_card_takes_an_answer_then_suggests(db_pool, db_c
     assert [c["name"] for c in cards] == ["Krabi"]
     assert len(rig.provider.calls) == 3  # one router call, for the first message only
     last = messages.recent_messages(db_conn, conversation.id, 1)[-1]
-    assert (last.intent, last.metadata) == ("discover", {"kind": "suggestions", "cards": cards})
+    assert (last.intent, last.metadata) == (
+        "discover",
+        {"kind": "suggestions", "search": "ok", "cards": cards},
+    )
 
 
 def test_get_conversation_returns_metadata_not_suggestions(db_pool, db_conn, conversation):

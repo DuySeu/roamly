@@ -370,7 +370,7 @@ export const handlers = [
     if (mockDb.advance(trip).plan === null) return fail(409, "conflict", "The trip has no plan yet");
     const filename = fold(trip.destination.name).replace(/[^a-z0-9 _-]/g, "").trim() || "trip";
     return new HttpResponse(new Blob([`Mock export: ${trip.destination.name}`], { type: XLSX }), {
-      headers: { "Content-Type": XLSX, "Content-Disposition": `attachment; filename="${filename}.xlsx"` },
+      headers: { "Content-Type": XLSX, "Content-Disposition": `attachment; filename="${filename}.xlsx"; filename*=UTF-8''${encodeURIComponent(trip.destination.name)}.xlsx` },
     });
   }),
 ];

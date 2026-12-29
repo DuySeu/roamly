@@ -12,7 +12,14 @@ import pytest
 from psycopg_pool import ConnectionPool
 
 from core.constants import ModelId
-from core.exceptions import Conflict, InvalidInput, InvalidLLMOutput, NotFound, ResearchFailed
+from core.exceptions import (
+    Conflict,
+    InvalidInput,
+    InvalidLLMOutput,
+    NotFound,
+    QuotaExhausted,
+    ResearchFailed,
+)
 from core.settings import load_settings
 from db.repositories.conversations import create_conversation, get_conversation, save_draft
 from db.repositories.messages import add_message, get_message, list_messages, recent_messages
@@ -294,7 +301,11 @@ def test_suggest_follow_up_skips_the_router_closes_the_card_and_saves_suggestion
     assert get_message(db_conn, card_row.id).metadata == {**CARD, "status": "done"}
     last = recent_messages(db_conn, conversation.id, 1)[-1]
     assert last.intent == "discover"
-    assert last.metadata == {"kind": "suggestions", "cards": events[-2].data["metadata"]["cards"]}
+    assert last.metadata == {
+        "kind": "suggestions",
+        "search": "ok",
+        "cards": events[-2].data["metadata"]["cards"],
+    }
 
 
 def test_second_suggest_on_the_same_card_conflicts(db_pool, db_conn, conversation):
@@ -399,7 +410,7 @@ def test_suggest_turn_searches_then_streams_cards(db_pool, db_conn, conversation
     assert 'id="1"' in rig.provider.calls[0][0][0]["content"]
     last = recent_messages(db_conn, conversation.id, 1)[-1]
     assert (last.intent, last.content) == ("discover", "I assume two travelers.")
-    assert last.metadata == {"kind": "suggestions", "cards": cards}
+    assert last.metadata == {"kind": "suggestions", "search": "ok", "cards": cards}
     assert get_conversation(db_conn, conversation.id).request_draft == {
         "origin": "Hanoi",
         "month": "December",
@@ -448,6 +459,21 @@ def test_a_failed_search_is_skipped_and_the_turn_goes_on(db_pool, db_conn, conve
     assert search.calls[0] == first and len(rig.provider.calls) == 1
 
 
+@pytest.mark.parametrize(
+    ("error", "status"), [(ResearchFailed("down"), "failed"), (QuotaExhausted(NOW), "quota")]
+)
+def test_suggestions_without_a_working_search_say_so(db_pool, db_conn, conversation, error, status):
+    queries = discovery_queries(RequestDraft(origin="Hà Nội"), "en")
+    search = FakeSearch(dict.fromkeys(queries, error))
+    rig = Rig(db_pool, [suggest_answer("Ideas.", card("Krabi", "TH", []))], search)
+    events = suggest(rig, db_conn, conversation)
+    assert events[-1].data["metadata"]["search"] == status
+    assert len(events[-1].data["metadata"]["cards"]) == 1
+    last = recent_messages(db_conn, conversation.id, 1)[-1]
+    assert last.content.startswith("Ideas.\n\n")
+    assert last.content.endswith("this answer has no checked sources.")
+
+
 def test_closing_the_stream_after_the_first_token_saves_the_text_so_far(
     db_pool, db_conn, conversation
 ):
@@ -460,7 +486,7 @@ def test_closing_the_stream_after_the_first_token_saves_the_text_so_far(
     events.close()
     last = recent_messages(db_conn, conversation.id, 1)[-1]
     assert (last.content, last.intent) == (first.data["text"], "discover")
-    assert last.metadata == {"kind": "suggestions", "cards": []}
+    assert last.metadata == {"kind": "suggestions", "search": "ok", "cards": []}
 
 
 def test_suggest_turn_saves_nothing_when_the_model_output_stays_invalid(

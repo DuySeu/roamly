@@ -19,8 +19,9 @@ describe("NamePage", () => {
 
   it("blank_name_shows_inline_error_without_a_request", async () => {
     let requests = 0;
-    server.events.on("request:start", () => {
-      requests += 1;
+    // Only the claim counts: the home page of the test before may still be looking up the location
+    server.events.on("request:start", ({ request }) => {
+      if (request.method === "POST") requests += 1;
     });
     const { user } = renderApp("/start", { session: null });
     await user.type(screen.getByLabelText("Your name"), "   ");
