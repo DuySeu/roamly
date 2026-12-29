@@ -135,12 +135,19 @@ export function toCreateTripBody(
 }
 
 // Form values from a conversation's draft plus a picked place; a month alone leaves the dates empty.
-// With no origin in the draft the form starts from fallbackOrigin (the visitor's current city)
-export function fromDraft(draft: RequestDraft | null, place: Place | null, fallbackOrigin = DEFAULT_ORIGIN): TripFormValues {
+// With no origin in the draft the form starts from fallbackOrigin (the visitor's current city).
+// suggestedDays is the length of the picked suggestion card; it wins over the draft's length, not over its end date
+export function fromDraft(
+  draft: RequestDraft | null,
+  place: Place | null,
+  fallbackOrigin = DEFAULT_ORIGIN,
+  suggestedDays: number | null = null,
+): TripFormValues {
   const d = draft ?? {};
   const fromDraftPlace: Place | null = d.destination ? { ...d.destination, admin1: null } : null;
   const start = d.start_date ?? "";
-  const end = d.end_date ?? (start && d.length_days ? addDays(start, d.length_days - 1) : "");
+  const days = suggestedDays ?? d.length_days;
+  const end = d.end_date ?? (start && days ? addDays(start, days - 1) : "");
   return {
     destination: place ?? fromDraftPlace,
     origin: d.origin ?? fallbackOrigin,

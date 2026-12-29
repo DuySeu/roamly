@@ -19,8 +19,9 @@ import {
   TriangleExclamationPoint,
 } from "lucide-react";
 import { type ChangeEvent, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
-import type { Message, Place, RequestDraft, SuggestionCard as Card } from "../api/api.types.ts";
+import type { FlightCard as Flight, FlightDates, HotelCard as Hotel, Message, Place, RequestDraft, SuggestionCard as Card } from "../api/api.types.ts";
 import { apiRequest } from "../api/client.ts";
 import { createConversation, useConversation, useSetChatModel } from "../api/conversations.ts";
 import { useCurrentLocation } from "../api/location.ts";
@@ -28,7 +29,7 @@ import { useModels } from "../api/models.ts";
 import { sourcesOf } from "../chat/citations.ts";
 import { useChatStream } from "../chat/useChatStream.ts";
 import { ChatProgress } from "./ChatProgress.tsx";
-import { formatDay } from "../format/dates.ts";
+import { formatDay, locale } from "../format/dates.ts";
 import { codeKey, errorKey } from "../i18n/errorKey.ts";
 import { type MessageKey, useLanguage, useT } from "../i18n/LanguageProvider.tsx";
 import { useSession } from "../session/session.ts";
@@ -45,7 +46,7 @@ import { FlightCard } from "./FlightCard.tsx";
 import { HotelCard } from "./HotelCard.tsx";
 import { MessageActions } from "./MessageActions.tsx";
 import { BrandMark } from "../layout/BrandMark.tsx";
-import { SuggestionCard } from "./SuggestionCard.tsx";
+import { SuggestionList } from "./SuggestionList.tsx";
 import { DEFAULT_ORIGIN } from "./validateTripForm.ts";
 import { BANNER, BUTTON, TITLE } from "../styles/recipes.ts";
 
@@ -86,7 +87,7 @@ const PLAN_UPDATED = "text-sm font-medium text-primary";
 interface Props {
   header?: ReactNode;
   conversationId: string | null;
-  trip: { id: string; planRevision: number; origin: string } | null;
+  trip: { id: string; planRevision: number; origin: string; startDate: string; endDate: string } | null;
   disabledReason: MessageKey | null;
   onConversationCreated(conversationId: string): void;
 }
@@ -104,6 +105,7 @@ export function ChatPanel({ header, conversationId, trip, disabledReason, onConv
   const [pendingModel, setPendingModel] = useState<string | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
   const isPinnedRef = useRef(true);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
   // Where the centered composer was when the first message went out, to slide it down from there
   const centeredTopRef = useRef<number | null>(null);
@@ -134,12 +136,12 @@ export function ChatPanel({ header, conversationId, trip, disabledReason, onConv
   // Resolve a card's place, then open the form prefilled from this conversation
   const planCard = useMutation({
     mutationFn: async (card: Card) => {
-      const places = (await apiRequest<Place[]>(`/places?q=${encodeURIComponent(card.name)}`)).data;
+      const places = (await apiRequest<Place[]>(`/places?${new URLSearchParams({ q: card.name, language: lang })}`)).data;
       return places.find((p) => p.country_code === card.country_code) ?? null;
     },
-    onSettled: (place) => {
+    onSettled: (place, _error, card) => {
       navigate(`/trips/new${conversationId ? `?conversation=${conversationId}` : ""}`, {
-        state: place ? { place } : { missingPlace: true },
+        state: { ...(place ? { place } : { missingPlace: true }), suggestedDays: card.length_days },
       });
     },
   });
@@ -204,6 +206,36 @@ export function ChatPanel({ header, conversationId, trip, disabledReason, onConv
     }
   };
 
+  // Put an edit request in the composer for the visitor to read and send
+  const fillComposer = (value: string) => {
+    flushSync(() => setText(value));
+    const composer = composerRef.current;
+    if (!composer) return;
+    if (composer.scrollHeight > SINGLE_LINE_PX) setIsMultiline(true);
+    composer.focus();
+  };
+
+  // A card's price as digits; the edit takes VND only, so any other currency is left out
+  const vndPrice = (amount: number | null, currency: string) =>
+    amount !== null && amount > 0 && currency === "VND" ? new Intl.NumberFormat(locale(lang)).format(amount) : null;
+
+  const handleUseHotel = (hotel: Hotel) => {
+    const price = vndPrice(hotel.price_per_night, hotel.price_currency);
+    fillComposer(price ? t("booking.useHotelPrice", { name: hotel.name, price }) : t("booking.useHotel", { name: hotel.name }));
+  };
+
+  // A one-way ticket on the trip's last day is the way back; any other is the way there
+  const handleUseTicket = (flight: Flight, dates: FlightDates | null) => {
+    const isReturn =
+      trip !== null && dates !== null && dates.return === null && dates.depart === trip.endDate && trip.startDate !== trip.endDate;
+    const price = vndPrice(flight.price_from, flight.price_currency);
+    const vars = { mode: t(`mode.${flight.mode}`).toLowerCase(), carrier: flight.carrier };
+    const key = isReturn ? "booking.useReturn" : "booking.useOutbound";
+    fillComposer(price ? t(`${key}Price`, { ...vars, price }) : t(key, vars));
+  };
+  // Only a trip whose plan can be edited takes a card
+  const canUseCards = trip !== null && !isDisabled;
+
   // Enter sends, Shift+Enter starts a new line
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -237,21 +269,16 @@ export function ChatPanel({ header, conversationId, trip, disabledReason, onConv
     );
   };
 
-  const renderCards = (cards: Card[]) =>
-    cards.length > 0 ? (
-      <div className="flex flex-col gap-3">
-        {cards.map((card) => (
-          <SuggestionCard key={`${card.name}-${card.country_code}`} card={card} isBusy={planCard.isPending} onPlan={planCard.mutate} />
-        ))}
-      </div>
-    ) : null;
-
   // The structured part of an assistant message, the same for a saved message and the streaming one
   const renderMetadata = (message: Message) => {
     if (message.intent === "create_trip") return renderTripForm(message);
     const meta = message.metadata;
     if (meta === null || !("kind" in meta)) return null;
-    if (meta.kind === "suggestions") return renderCards(meta.cards);
+    if (meta.kind === "suggestions") {
+      return meta.cards.length > 0 ? (
+        <SuggestionList cards={meta.cards} rankings={meta.rankings ?? []} isBusy={planCard.isPending} onPlan={planCard.mutate} />
+      ) : null;
+    }
     if (meta.kind === "questionnaire") {
       return conversationId === null ? null : (
         <DiscoverQuestionnaire
@@ -296,7 +323,7 @@ export function ChatPanel({ header, conversationId, trip, disabledReason, onConv
           <CardSlider
             labels={{ title: "hotels.title", previous: "hotels.previous", next: "hotels.next" }}
             subtitle={dates && t("booking.hotelDates", { checkIn: formatDay(dates.check_in, lang), checkOut: formatDay(dates.check_out, lang) })}
-            items={meta.cards.map((hotel) => ({ key: `${hotel.source_id}-${hotel.name}`, node: <HotelCard hotel={hotel} /> }))}
+            items={meta.cards.map((hotel) => ({ key: `${hotel.source_id}-${hotel.name}`, node: <HotelCard hotel={hotel} onUse={canUseCards ? () => handleUseHotel(hotel) : null} /> }))}
           />
           {links}
         </div>
@@ -313,7 +340,10 @@ export function ChatPanel({ header, conversationId, trip, disabledReason, onConv
               ? t("booking.flightDatesReturn", { depart: formatDay(dates.depart, lang), return: formatDay(dates.return, lang) })
               : t("booking.flightDates", { depart: formatDay(dates.depart, lang) }))
           }
-          items={meta.cards.map((flight) => ({ key: `${flight.source_id}-${flight.carrier}-${flight.route}`, node: <FlightCard flight={flight} /> }))}
+          items={meta.cards.map((flight) => ({
+            key: `${flight.source_id}-${flight.carrier}-${flight.route}`,
+            node: <FlightCard flight={flight} onUse={canUseCards ? () => handleUseTicket(flight, dates) : null} />,
+          }))}
         />
         {links}
       </div>
@@ -487,6 +517,7 @@ export function ChatPanel({ header, conversationId, trip, disabledReason, onConv
                 {t("chat.composer")}
               </label>
               <textarea
+                ref={composerRef}
                 id="chat-composer"
                 className={`field-sizing-content min-h-10 min-w-0 resize-none overflow-y-auto bg-transparent py-2 [grid-area:text] placeholder:truncate placeholder:text-muted-foreground focus-visible:outline-none ${isMultiline ? "px-3" : "px-1"} ${isExpanded ? "min-h-[40dvh] max-h-[60dvh]" : "max-h-[200px]"}`}
                 rows={1}

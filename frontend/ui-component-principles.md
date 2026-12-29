@@ -88,6 +88,7 @@ Minimum requirements a component must meet before it ships, written so they carr
 - The placeholder stays on one line and truncates.
 - Enter sends and Shift+Enter inserts a newline. Do not send while an IME composition is active (`isComposing`), or Vietnamese and other IME input breaks.
 - The textarea has an accessible name (`aria-label`).
+- A control in the thread may fill the textarea with a message (the "Use for this trip" button of a hotel or ticket card). It replaces the text, moves focus to the textarea and switches to the wrapped layout when needed; only the visitor sends it.
 
 ### Send
 

@@ -90,6 +90,9 @@ class SetTravelers(_Params):
 class SetTransport(_Params):
     leg: Leg | None = Field(default=None, description="local is getting around at the destination")
     mode: TransportMode | None = None
+    company: PlaceText | None = Field(
+        default=None, description="the airline, train or bus company the visitor names"
+    )
     depart_time: TimeOfDay | None = Field(default=None, description="HH:MM")
     price: Decimal | None = Field(
         default=None, gt=0, max_digits=14, decimal_places=2, description="VND per person"
@@ -135,8 +138,8 @@ EDIT_FUNCTIONS: tuple[FunctionSpec, ...] = (
     ),
     FunctionSpec(
         name="set_transport",
-        description="How the visitor travels on one leg changes, or its departure time or ticket "
-        "price. One call per leg.",
+        description="How the visitor travels on one leg changes, or its company, departure time or "
+        "ticket price. One call per leg.",
         params=SetTransport,
     ),
     FunctionSpec(
@@ -312,8 +315,7 @@ def _parse(calls: Sequence[FunctionCall]) -> dict[str, list[Any]]:
     for call in calls:
         params = FUNCTION_PARAMS[call.name].model_validate(call.params)
         if isinstance(params, SetTransport) and (
-            params.leg is None
-            or (params.mode is None and params.depart_time is None and params.price is None)
+            params.leg is None or not params.model_dump(exclude={"leg"}, exclude_none=True)
         ):
             continue
         given[call.name].append(params)
@@ -328,7 +330,7 @@ def _apply_functions(edit: TripEdit, given: Mapping[str, Sequence[Any]], today: 
     for people in given["set_travelers"]:
         edit = set_travelers(edit, people.travelers)
     for leg in given["set_transport"]:
-        edit = set_transport(edit, leg.leg, leg.mode, leg.depart_time, leg.price)
+        edit = set_transport(edit, leg.leg, leg.mode, leg.depart_time, leg.price, leg.company)
     for stay in given["set_stay"]:
         edit = set_stay(edit, stay.name, stay.price)
     return edit

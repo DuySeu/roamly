@@ -35,6 +35,7 @@ from domain.trip_request import (
 )
 from models.model_router import CallContext
 from orchestration.events import ChatEvent, metadata_event, progress_event, token_events
+from orchestration.flows.advice import cited_sources
 from orchestration.prompt_text import conversation_text, localized, sources_text
 from orchestration.state_manager import HISTORY_MESSAGES
 from orchestration.web_search import NOT_SEARCHED, SearchStatus, combined_status, search_web
@@ -49,6 +50,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MAX_QUERIES = 3
+MAX_CARD_SOURCES = 3
 
 
 # What the orchestrator read off the chat for a discover turn
@@ -176,13 +178,12 @@ def _suggest(
         message,
         call_ctx,
     )
-    # The origin is never learned here: the model saw the current city and may write it back in
-    # another spelling. A named origin was already read from the message by the discover turn
-    learned = result.request_draft.model_copy(update={"origin": None})
-    with deps.pool.connection() as conn:
-        conversations.save_draft(conn, turn.conversation_id, merge_draft(known, learned))
-
-    metadata: dict[str, Any] = {"kind": "suggestions", "search": status, "cards": []}
+    metadata: dict[str, Any] = {
+        "kind": "suggestions",
+        "search": status,
+        "cards": [],
+        "rankings": [],
+    }
     reply = result.reply
     if status in ("failed", "quota"):
         reply += f"\n\n{localized(turn.message.content, NOT_SEARCHED)}"
@@ -191,7 +192,18 @@ def _suggest(
         for event in token_events(reply):
             spoken.append(event.data["text"])
             yield event
-        metadata["cards"] = [c.model_dump(mode="json") for c in result.cards]
+        # Each card carries its pages' links, so a saved message still opens them
+        metadata["cards"] = [
+            {
+                **card.model_dump(mode="json"),
+                "sources": [
+                    source
+                    for source, _ in cited_sources([s for s in saved if s.id in card.source_ids])
+                ][:MAX_CARD_SOURCES],
+            }
+            for card in result.cards
+        ]
+        metadata["rankings"] = [r.model_dump(mode="json") for r in result.rankings]
         yield metadata_event(None, metadata)
     finally:
         if spoken:

@@ -39,15 +39,18 @@ def card(name: str, country: str, source_ids: Sequence[int] = ()) -> dict[str, A
     return {
         "name": name,
         "country_code": country,
-        "why": "Dry and quiet in December.",
+        "fit": {"level": "good", "label": "Great for a beach break"},
+        "scenery": "Limestone cliffs over the sea",
+        "downside": "Crowded at New Year",
+        "fit_if": "you want quiet beaches",
         "length_days": 4,
         "est_cost_per_person_vnd": "9000000",
         "source_ids": list(source_ids),
     }
 
 
-def suggest_answer(*cards: dict[str, Any]) -> str:
-    return json.dumps({"reply": "Try these.", "request_draft": {}, "cards": list(cards)})
+def suggest_answer(*cards: dict[str, Any], rankings: Sequence[dict[str, Any]] = ()) -> str:
+    return json.dumps({"reply": "Try these.", "cards": list(cards), "rankings": list(rankings)})
 
 
 def suggest(provider: FakeProvider, known: frozenset[int] = frozenset({1})) -> SuggestionsReply:
@@ -108,6 +111,42 @@ def test_suggest_agent_cuts_the_cards_to_the_maximum():
     cards = [card(f"Place {n}", "TH") for n in range(MAX_CARDS + 2)]
     provider = FakeProvider([suggest_answer(*cards)])
     assert len(suggest(provider).cards) == MAX_CARDS
+
+
+def test_suggest_rankings_name_only_places_among_the_cards():
+    rankings = [
+        {"criterion": "Beach", "places": ["Atlantis", "Krabi", "Krabi", "Sapa"]},
+        {"criterion": "Myths", "places": ["Atlantis"]},
+    ]
+    cards = [card("Atlantis", "ZZ"), card("Krabi", "TH"), card("Sapa", "VN")]
+    result = suggest(FakeProvider([suggest_answer(*cards, rankings=rankings)]))
+    assert [(r.criterion, r.places) for r in result.rankings] == [("Beach", ("Krabi", "Sapa"))]
+
+
+def test_suggest_has_no_rankings_for_a_single_card():
+    rankings = [{"criterion": "Beach", "places": ["Krabi"]}]
+    provider = FakeProvider([suggest_answer(card("Krabi", "TH"), rankings=rankings)])
+    assert suggest(provider).rankings == ()
+
+
+def test_suggest_repairs_a_card_without_a_downside():
+    provider = FakeProvider(
+        [
+            suggest_answer({**card("Krabi", "TH"), "downside": ""}),
+            suggest_answer(card("Krabi", "TH")),
+        ]
+    )
+    assert suggest(provider).cards[0].downside == "Crowded at New Year"
+    assert len(provider.calls) == 2
+
+
+# The questionnaire already asked for the needs, so the model is not asked to work them out
+def test_suggest_prompt_does_not_ask_for_the_draft_back():
+    provider = FakeProvider([suggest_answer(card("Krabi", "TH"))])
+    suggest(provider)
+    system = provider.calls[0][1]
+    assert "request_draft" not in system and "{schema}" not in system
+    assert '"downside"' in system and '"rankings"' in system
 
 
 def test_suggest_agent_repairs_once_when_no_usable_card_is_left():

@@ -1,4 +1,4 @@
-"""What a discovery turn knows and says: the trip draft, the model's replies, the suggestion cards and
+"""What a discovery turn knows and says: the trip draft, the model's reply, the suggestion cards and
 the fixed questionnaire that draws out what a visitor wants before suggesting destinations."""
 
 from __future__ import annotations
@@ -7,7 +7,7 @@ import json
 from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -23,8 +23,8 @@ from domain.trip_request import (
 from utils.text import clean_text
 
 MAX_CARDS = 3
-# Fields the model must not see in the schema
-HIDDEN_FIELDS = {"RequestDraft": {"destination"}}
+MAX_RANKINGS = 5
+MAX_RANKED_PLACES = 2
 
 
 # Base of every discovery model: immutable
@@ -48,30 +48,42 @@ class RequestDraft(_Frozen):
     notes: str | None = None
 
 
-# The model's answer for an ask or answer turn: what to say, what it learned
-class DiscoveryReply(_Frozen):
-    reply: str = Field(min_length=1)
-    request_draft: RequestDraft = RequestDraft()
+# How a destination suits the visitor's travel styles: good, or other when it leans another way
+class Fit(_Frozen):
+    level: Literal["good", "other"]
+    label: str = Field(min_length=1)
 
 
-# One suggested destination; the cost is always an estimate
+# One suggested destination; the cost is always an estimate, "" is a line with nothing reliable to say
 class SuggestionCard(_Frozen):
     name: str = Field(min_length=1)
     country_code: str = Field(pattern=r"^[A-Z]{2}$")
-    why: str = Field(min_length=1)
+    fit: Fit
+    scenery: str = ""
+    relaxation: str = ""
+    experience: str = ""
+    downside: str = Field(min_length=1)
+    fit_if: str = Field(min_length=1)
     length_days: int = Field(ge=1, le=30)
     est_cost_per_person_vnd: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
     best_months: tuple[str, ...] = ()
-    highlights: tuple[str, ...] = ()
     source_ids: tuple[int, ...] = ()
 
 
-# The model's answer for a suggest turn: what it assumes, what it learned, and the cards
-class SuggestionsReply(DiscoveryReply):
+# One need and the cards that suit it best, by name
+class Ranking(_Frozen):
+    criterion: str = Field(min_length=1)
+    places: tuple[str, ...] = ()
+
+
+# The model's answer for a suggest turn: the text, the cards, and which card suits which need
+class SuggestionsReply(_Frozen):
+    reply: str = Field(min_length=1)
     cards: tuple[SuggestionCard, ...] = Field(min_length=1)
+    rankings: tuple[Ranking, ...] = ()
 
 
-# The draft with what the model learned this turn laid over what was known; nothing is forgotten
+# The draft with what this turn learned laid over what was known; nothing is forgotten
 def merge_draft(old: Mapping[str, Any], new: RequestDraft) -> dict[str, Any]:
     learned = {k: v for k, v in new.model_dump(mode="json").items() if v not in (None, [], "")}
     return {**old, **learned}
@@ -93,6 +105,26 @@ def usable_cards(
         for c in cards
         if c.country_code in COUNTRY_CURRENCY
     )
+
+
+# The rankings worth showing: only places among the cards, none when there is nothing to compare
+def usable_rankings(
+    rankings: tuple[Ranking, ...], cards: tuple[SuggestionCard, ...]
+) -> tuple[Ranking, ...]:
+    if len(cards) < 2:
+        return ()
+    names = {c.name for c in cards}
+    kept = (
+        r.model_copy(
+            update={
+                "places": tuple(p for p in dict.fromkeys(r.places) if p in names)[
+                    :MAX_RANKED_PLACES
+                ]
+            }
+        )
+        for r in rankings
+    )
+    return tuple(r for r in kept if r.places)[:MAX_RANKINGS]
 
 
 # The user message of a discovery call: the tagged context in a fixed order, empty parts left out

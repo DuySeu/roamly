@@ -153,20 +153,27 @@ def set_travelers(edit: TripEdit, travelers: int) -> TripEdit:
     )
 
 
-# Change how the visitor travels on one leg. A new mode keeps the old price and departure time
-# unless they come with it, and notes what it kept
+# Change how the visitor travels on one leg. A new mode or company is another ticket: it keeps the
+# old price and departure time unless they come with it, and notes what it kept
 def set_transport(
     edit: TripEdit,
     leg: Leg,
     mode: TransportMode | None = None,
     depart_time: str | None = None,
     price: Decimal | None = None,
+    company: str | None = None,
 ) -> TripEdit:
     old = next((o for o in edit.plan.transport_options if o.leg == leg and o.chosen), None)
     old_time = old.depart[11:16] if old and old.depart else None
     time = depart_time if leg != "local" and depart_time != old_time else None
+    if leg == "local":
+        company = None
     if old is not None:
+        if company and mode in (None, old.mode) and company.casefold() in old.summary.casefold():
+            company = None
         mode = None if mode == old.mode else mode
+        if company is not None:
+            mode = mode or old.mode
         if price == old.price_per_person and old.price_basis == "visitor":
             price = None
     if mode is None and (old is None or (time is None and price is None)):
@@ -188,10 +195,11 @@ def set_transport(
     else:
         when = edit.request.end_date if leg == "return" else edit.request.start_date
         kept_time = time or old_time
+        summary = option_summary(leg, mode, edit.request)
         option = TransportOption(
             leg=leg,
             mode=mode,
-            summary=option_summary(leg, mode, edit.request),
+            summary=f"{summary} ({company})" if company else summary,
             depart=f"{when.isoformat()}T{kept_time}" if kept_time else None,
             **_price_fields("price_per_person", price, old),
         )

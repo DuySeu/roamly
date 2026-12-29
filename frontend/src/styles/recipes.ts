@@ -29,6 +29,7 @@ export const BADGE = {
   primary: `${BADGE_BASE} bg-primary text-primary-foreground`,
   secondary: `${BADGE_BASE} bg-secondary text-secondary-foreground`,
   accent: `${BADGE_BASE} bg-accent text-accent-foreground`,
+  success: `${BADGE_BASE} bg-success/10 text-success`,
   warning: `${BADGE_BASE} bg-warning text-warning-foreground`,
   destructive: `${BADGE_BASE} bg-destructive text-destructive-foreground`,
   muted: `${BADGE_BASE} bg-muted text-muted-foreground`,

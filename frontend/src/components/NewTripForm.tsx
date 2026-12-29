@@ -16,11 +16,13 @@ interface Props {
   conversationId: string | null;
   place: Place | null;
   isMissingPlace: boolean;
+  // The length of the suggestion card the form was opened from
+  suggestedDays?: number | null;
   isBare?: boolean;
 }
 
-// The new-trip form, prefilled from a conversation's draft and a suggestion card's place; submitting opens the trip
-export function NewTripForm({ conversationId, place, isMissingPlace, isBare = false }: Props) {
+// The new-trip form, prefilled from a conversation's draft and a suggestion card's place and length; submitting opens the trip
+export function NewTripForm({ conversationId, place, isMissingPlace, suggestedDays = null, isBare = false }: Props) {
   const t = useT();
   const { lang } = useLanguage();
   const session = useSession();
@@ -63,7 +65,8 @@ export function NewTripForm({ conversationId, place, isMissingPlace, isBare = fa
         </p>
       )}
       <TripForm
-        initialValues={fromDraft(conversation.data?.request_draft ?? null, place, city)}
+        initialValues={fromDraft(conversation.data?.request_draft ?? null, place, city, suggestedDays)}
+        suggestedDays={suggestedDays}
         initialErrors={isMissingPlace ? { destination: "form.errors.destination" } : {}}
         isBare={isBare}
         submit={{

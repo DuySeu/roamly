@@ -111,7 +111,7 @@ export function TripPage() {
     <ChatPanel
       key={chat.key}
       conversationId={chat.conversationId}
-      trip={{ id: data.id, planRevision: data.plan_revision, origin: data.origin }}
+      trip={{ id: data.id, planRevision: data.plan_revision, origin: data.origin, startDate: data.start_date, endDate: data.end_date }}
       disabledReason={hasPlan ? null : "chat.disabledFirstPlan"}
       onConversationCreated={(conversationId) => setChat((prev) => ({ ...prev, conversationId }))}
     />

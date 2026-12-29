@@ -266,12 +266,30 @@ export type RequestDraft = Partial<Omit<CreateTripBody, "user_id">> & {
 export interface SuggestionCard {
   name: string;
   country_code: string;
-  why: string;
   length_days: number;
   est_cost_per_person_vnd: string;
   best_months: string[];
-  highlights: string[];
   source_ids: number[];
+  // The pages behind the card, up to 3; absent on messages saved before cards carried links
+  sources?: CitedSource[];
+  // Only on messages saved before the comparison fields below
+  why?: string;
+  highlights?: string[];
+  // The comparison fields, absent on those older messages; a line can be ""
+  // good suits the visitor's main wish, other leans another way; the label says which
+  fit?: { level: "good" | "other"; label: string } | null;
+  scenery?: string | null;
+  relaxation?: string | null;
+  experience?: string | null;
+  downside?: string | null;
+  // Completes "A good fit if ..."
+  fit_if?: string | null;
+}
+
+// One need and the one or two suggested places that suit it best
+export interface SuggestionRanking {
+  criterion: string;
+  places: string[];
 }
 
 // A booking or ticket site's search, filled by the server with the place, dates and travellers
@@ -343,6 +361,8 @@ export interface SuggestionsMeta {
   kind: "suggestions";
   search?: SearchStatus;
   cards: SuggestionCard[];
+  // Absent on messages saved before rankings
+  rankings?: SuggestionRanking[];
 }
 // What a dates card was opened with, and what its search used once the visitor pressed Search
 export interface BookingPrefill {

@@ -63,3 +63,21 @@ export function formatDateTime(iso: string): string {
   const parts = Object.fromEntries(VIETNAM_DATE_TIME.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
   return `${parts.hour}:${parts.minute} ${parts.day}/${parts.month}/${parts.year}`;
 }
+
+// "Nov-Feb, Apr" or "tháng 11-2, tháng 4" from English month names; names it cannot read are kept as they are
+export function formatMonths(months: string[], lang: Language): string {
+  const numbers = new Set(months.map((month) => new Date(Date.parse(`${month} 1, 2000 UTC`)).getUTCMonth()));
+  if (numbers.has(NaN)) return months.join(", ");
+  const name = (month: number, style: "long" | "short" | "numeric") =>
+    new Intl.DateTimeFormat(locale(lang), { month: style, timeZone: "UTC" }).format(Date.UTC(2000, month));
+  // A run starts at a month whose previous month is missing; all twelve months have no start, so January is one
+  const starts = numbers.size === 12 ? [0] : [...numbers].filter((month) => !numbers.has((month + 11) % 12));
+  return starts
+    .map((start) => {
+      let length = 1;
+      while (length < numbers.size && numbers.has((start + length) % 12)) length += 1;
+      const first = lang === "vi" ? name(start, "long").toLowerCase() : name(start, "short");
+      return length === 1 ? first : `${first}-${name((start + length - 1) % 12, lang === "vi" ? "numeric" : "short")}`;
+    })
+    .join(", ");
+}

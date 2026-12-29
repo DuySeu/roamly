@@ -11,7 +11,7 @@ import {
   type Trip,
 } from "../api/api.types.ts";
 import { addDays, todayInVietnam } from "../format/dates.ts";
-import { FLIGHT_CARDS, FLIGHT_SEARCH_LINKS, HOTEL_CARDS, HOTEL_SEARCH_LINKS, SUGGESTION_CARDS } from "./fixtures.ts";
+import { FLIGHT_CARDS, FLIGHT_SEARCH_LINKS, HOTEL_CARDS, HOTEL_SEARCH_LINKS, SUGGESTION_CARDS, SUGGESTION_RANKINGS } from "./fixtures.ts";
 import { mockDb } from "./mockDb.ts";
 
 const CREATE_TRIP = /plan trip|plan a|tạo plan|lên lịch trình/i;
@@ -62,10 +62,10 @@ export function scriptReply({ content, trip, conversation, followUp = null, defa
       ...routed,
       ...progress(["searching_web", "beach December · biển tháng 12"], ["suggesting_destinations"]),
       ...say(
-        "Here are three places that fit what you told me. Costs are rough estimates per person.",
-        "Đây là ba nơi hợp với những gì bạn kể. Chi phí là ước tính cho mỗi người.",
+        "Here are five places that fit what you told me. Costs are rough estimates per person.",
+        "Đây là năm nơi hợp với những gì bạn kể. Chi phí là ước tính cho mỗi người.",
       ),
-      meta({ kind: "suggestions", cards: SUGGESTION_CARDS }),
+      meta({ kind: "suggestions", cards: SUGGESTION_CARDS, rankings: SUGGESTION_RANKINGS }),
       done,
     ],
   };

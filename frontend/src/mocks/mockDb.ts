@@ -9,6 +9,7 @@ import {
   planDomestic,
   SEED_CONVERSATION_ID,
   SUGGESTION_CARDS,
+  SUGGESTION_RANKINGS,
 } from "./fixtures.ts";
 
 // Job timeline: queued < 2 s, researching < 6 s, planning < 10 s, then done
@@ -84,9 +85,9 @@ export const mockDb = {
         id: crypto.randomUUID(),
         conversation_id: SEED_CONVERSATION_ID,
         role: "assistant",
-        content: "Here are three places that fit a cool, food-heavy December trip for four friends.",
+        content: "Here are five places that fit a cool, food-heavy December trip for four friends.",
         intent: "discover",
-        metadata: { kind: "suggestions", cards: SUGGESTION_CARDS },
+        metadata: { kind: "suggestions", cards: SUGGESTION_CARDS, rankings: SUGGESTION_RANKINGS },
         created_at: ago(86_399_000),
       },
     ];

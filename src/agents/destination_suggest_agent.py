@@ -1,7 +1,8 @@
-"""Destination suggest agent: a short reply and up to MAX_CARDS destination cards from search hits.
+"""Destination suggest agent: a short reply, up to MAX_CARDS destination cards from search hits, and
+which card suits which need. The needs come from the draft; the agent does not infer them.
 
 One LLM call (purpose ``suggest_destinations``). The caller searches and renders the hits; this agent
-builds the prompt, repairs once when no card is usable, and returns cards already cleaned."""
+builds the prompt, repairs once when no card is usable, and returns cards and rankings already cleaned."""
 
 from __future__ import annotations
 
@@ -12,11 +13,11 @@ from typing import Any
 from agents.base_agent import BaseAgent
 from core.prompts import destination_suggest_prompt
 from domain.discovery import (
-    HIDDEN_FIELDS,
     MAX_CARDS,
     SuggestionsReply,
     discovery_content,
     usable_cards,
+    usable_rankings,
 )
 from models.model_router import CallContext
 
@@ -51,7 +52,8 @@ class DestinationSuggestAgent(BaseAgent):
             content,
             ctx,
             check,
-            HIDDEN_FIELDS,
         )
         cards = usable_cards(reply.cards, known_source_ids)[:MAX_CARDS]
-        return reply.model_copy(update={"cards": cards})
+        return reply.model_copy(
+            update={"cards": cards, "rankings": usable_rankings(reply.rankings, cards)}
+        )

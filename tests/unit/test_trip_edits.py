@@ -207,6 +207,18 @@ def test_stated_price_is_the_visitors_and_leaves_no_note():
     assert (ticket.price_per_person, ticket.source_id) == (350000, None)
 
 
+def test_a_named_company_is_a_new_ticket_with_its_name_and_price():
+    [old] = [o for o in EDIT.plan.transport_options if o.leg == "outbound" and o.chosen]
+    got = set_transport(EDIT, "outbound", old.mode, price=Decimal(350000), company="Thành Bưởi")
+    new = chosen(got, "outbound")
+    assert new.summary.endswith("(Thành Bưởi)")
+    assert (new.mode, new.price_per_person, new.price_basis) == (old.mode, 350000, "visitor")
+    assert (got.plan.days[0].items[0].title, got.kept_prices) == (new.summary, ())
+    # Naming it again changes nothing, and getting around has no company
+    assert set_transport(got, "outbound", old.mode, company="thành bưởi") is got
+    assert set_transport(EDIT, "local", company="Grab") is EDIT
+
+
 def test_new_mode_with_a_price_and_a_time_keeps_nothing():
     got = set_transport(EDIT, "outbound", "flight", "05:00", Decimal(900000))
     assert got.kept_prices == () and got.kept_times == ()
