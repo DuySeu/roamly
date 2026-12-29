@@ -178,13 +178,12 @@ def _suggest(
         message,
         call_ctx,
     )
-    # The origin is never learned here: the model saw the current city and may write it back in
-    # another spelling. A named origin was already read from the message by the discover turn
-    learned = result.request_draft.model_copy(update={"origin": None})
-    with deps.pool.connection() as conn:
-        conversations.save_draft(conn, turn.conversation_id, merge_draft(known, learned))
-
-    metadata: dict[str, Any] = {"kind": "suggestions", "search": status, "cards": []}
+    metadata: dict[str, Any] = {
+        "kind": "suggestions",
+        "search": status,
+        "cards": [],
+        "rankings": [],
+    }
     reply = result.reply
     if status in ("failed", "quota"):
         reply += f"\n\n{localized(turn.message.content, NOT_SEARCHED)}"
@@ -204,6 +203,7 @@ def _suggest(
             }
             for card in result.cards
         ]
+        metadata["rankings"] = [r.model_dump(mode="json") for r in result.rankings]
         yield metadata_event(None, metadata)
     finally:
         if spoken:

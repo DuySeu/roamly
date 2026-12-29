@@ -65,18 +65,22 @@ def card(name: str, country: str, source_ids: Sequence[int] = ()) -> dict[str, A
     return {
         "name": name,
         "country_code": country,
-        "why": "Dry and quiet in December.",
+        "fit": {"level": "good", "label": "Great for a beach break"},
+        "scenery": "Limestone cliffs over the sea",
+        "downside": "Crowded at New Year",
+        "fit_if": "you want quiet beaches",
         "length_days": 4,
         "est_cost_per_person_vnd": "9000000",
         "best_months": ["December"],
-        "highlights": ["Beaches", "Seafood"],
         "source_ids": list(source_ids),
     }
 
 
-# The model's answer for a suggest turn: the reply, the draft and the cards
-def suggest_answer(reply: str, *cards: dict[str, Any], draft: dict[str, Any] | None = None) -> str:
-    return json.dumps({"reply": reply, "request_draft": draft or {}, "cards": list(cards)})
+# The model's answer for a suggest turn: the reply, the cards and the rankings
+def suggest_answer(
+    reply: str, *cards: dict[str, Any], rankings: Sequence[dict[str, Any]] = ()
+) -> str:
+    return json.dumps({"reply": reply, "cards": list(cards), "rankings": list(rankings)})
 
 
 # The deps, the provider script and the search double of one test
@@ -305,6 +309,7 @@ def test_suggest_follow_up_skips_the_router_closes_the_card_and_saves_suggestion
         "kind": "suggestions",
         "search": "ok",
         "cards": events[-2].data["metadata"]["cards"],
+        "rankings": [],
     }
 
 
@@ -389,7 +394,7 @@ def test_suggest_turn_searches_then_streams_cards(db_pool, db_conn, conversation
             "I assume two travelers.",
             card("Krabi", "TH", [1, 99]),
             card("Da Nang", "VN", [2]),
-            draft={"month": "December"},
+            rankings=[{"criterion": "Beach", "places": ["Da Nang", "Hue"]}],
         )
     ]
     rig = Rig(db_pool, script, FakeSearch(default=HITS))
@@ -413,11 +418,15 @@ def test_suggest_turn_searches_then_streams_cards(db_pool, db_conn, conversation
     assert 'id="1"' in rig.provider.calls[0][0][0]["content"]
     last = recent_messages(db_conn, conversation.id, 1)[-1]
     assert (last.intent, last.content) == ("discover", "I assume two travelers.")
-    assert last.metadata == {"kind": "suggestions", "search": "ok", "cards": cards}
-    assert get_conversation(db_conn, conversation.id).request_draft == {
-        "origin": "Hanoi",
-        "month": "December",
+    rankings = [{"criterion": "Beach", "places": ["Da Nang"]}]
+    assert last.metadata == {
+        "kind": "suggestions",
+        "search": "ok",
+        "cards": cards,
+        "rankings": rankings,
     }
+    # The needs stay as the visitor gave them
+    assert get_conversation(db_conn, conversation.id).request_draft == {"origin": "Hanoi"}
 
 
 def test_suggest_turn_searches_the_draft_queries_then_makes_one_ai_call(
@@ -501,7 +510,7 @@ def test_closing_the_stream_after_the_first_token_saves_the_text_so_far(
     events.close()
     last = recent_messages(db_conn, conversation.id, 1)[-1]
     assert (last.content, last.intent) == (first.data["text"], "discover")
-    assert last.metadata == {"kind": "suggestions", "search": "ok", "cards": []}
+    assert last.metadata == {"kind": "suggestions", "search": "ok", "cards": [], "rankings": []}
 
 
 def test_suggest_turn_saves_nothing_when_the_model_output_stays_invalid(
@@ -533,8 +542,8 @@ def test_merge_draft_ignores_empty_values():
 
 def test_suggest_queries_use_default_origin_when_draft_has_none(db_pool, db_conn, conversation):
     save_draft(db_conn, conversation.id, {"travel_styles": ["food"]})
-    # The model echoes the origin it was given; a default origin still stays out of the draft
-    answer = suggest_answer("Ideas.", card("Krabi", "TH", [1]), draft={"origin": "Da Nang City"})
+    # The default origin stays out of the draft
+    answer = suggest_answer("Ideas.", card("Krabi", "TH", [1]))
     rig = Rig(db_pool, [answer], FakeSearch(default=HITS))
     suggest(rig, db_conn, conversation, default_origin="Đà Nẵng")
     draft = RequestDraft(origin="Đà Nẵng", travel_styles=("food",))
@@ -555,7 +564,7 @@ def test_suggest_queries_keep_draft_origin_over_default(db_pool, db_conn, conver
 
 def test_discover_saves_an_origin_named_in_the_message(db_pool, db_conn, conversation):
     save_draft(db_conn, conversation.id, {**FULL_DRAFT, "origin": None})
-    answer = suggest_answer("Ideas.", card("Krabi", "TH", [1]), draft={"origin": "Can Tho"})
+    answer = suggest_answer("Ideas.", card("Krabi", "TH", [1]))
     rig = Rig(db_pool, [answer], FakeSearch(default=HITS))
     turn = dataclasses.replace(
         turn_for(db_conn, conversation, "Ideas from Can Tho"), default_origin="Đà Nẵng"

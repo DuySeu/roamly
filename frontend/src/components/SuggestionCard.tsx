@@ -88,14 +88,15 @@ export function SuggestionCard({ card, number, isBusy, onPlan }: Props) {
   );
 }
 
-// A card without comparison lines: why it fits and its highlights
+// A card saved before the comparison lines: why it fits and its highlights
 function Reasons({ card }: { card: Card }) {
+  const highlights = card.highlights ?? [];
   return (
     <>
       <p>{card.why}</p>
-      {card.highlights.length > 0 && (
+      {highlights.length > 0 && (
         <ul className="flex flex-wrap gap-2">
-          {card.highlights.map((highlight) => (
+          {highlights.map((highlight) => (
             <li key={highlight} className={`${BADGE.muted} whitespace-normal!`}>
               {highlight}
             </li>

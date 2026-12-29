@@ -181,7 +181,7 @@ def test_discovery_flow_opens_a_card_takes_an_answer_then_suggests(db_pool, db_c
     last = messages.recent_messages(db_conn, conversation.id, 1)[-1]
     assert (last.intent, last.metadata) == (
         "discover",
-        {"kind": "suggestions", "search": "ok", "cards": cards},
+        {"kind": "suggestions", "search": "ok", "cards": cards, "rankings": []},
     )
 
 
