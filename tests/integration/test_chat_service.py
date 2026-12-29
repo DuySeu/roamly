@@ -33,7 +33,6 @@ from db.repositories.users import UserRow, claim_user
 from domain.booking import BookingDates
 from domain.budget import total_cost_vnd
 from domain.plan import Plan, Weather
-from domain.trip_request import Language
 from models.llm_factory import ProviderCallError
 from models.model_router import ModelRouter
 from orchestration.events import ChatEvent, progress_event, to_sse
@@ -170,7 +169,6 @@ class Rig:
         revision: int | None = None,
         follow_up: FollowUp | None = None,
         default_origin: str | None = None,
-        language: Language | None = None,
     ) -> list[ChatEvent]:
         with self.pool.connection() as conn:
             turn = prepare_message(
@@ -182,7 +180,6 @@ class Rig:
                 follow_up=follow_up,
                 today=NOW.date(),
                 default_origin=default_origin,
-                language=language,
             )
         return list(stream_reply(turn, self.deps))
 
@@ -897,30 +894,6 @@ def test_note_on_the_rest_is_its_own_message_after_a_card(db_pool, db_conn, conv
     assert card.metadata is not None and card.metadata["status"] == "need_dates"
     assert (note.intent, note.metadata) == ("advice", None)
     assert note.content == "Mình mới làm phần tìm khách sạn. Bạn nhắn tiếp phần còn lại nhé."
-
-
-@pytest.mark.parametrize(
-    ("message", "language", "expected"),
-    [
-        ("tim khach san", "vi", "Bạn định nhận phòng và trả phòng ngày nào?"),
-        ("tìm khách sạn", "en", "Bạn định nhận phòng và trả phòng ngày nào?"),
-        ("find a hotel", "en", "Which dates do you want to stay?"),
-        ("tim khach san", None, "Which dates do you want to stay?"),
-    ],
-)
-def test_fixed_reply_language(db_pool, conversation, message, language, expected):
-    rig = Rig(db_pool, [route("hotel_search", "hotel")])
-    assert spoken(rig.say(conversation.id, message, language=language)) == expected
-
-
-def test_refused_edit_typed_without_accents_answers_in_the_interface_language(
-    db_pool, conversation, ready_trip
-):
-    rig = Rig(db_pool, [edit_route(call("remove_days", days=[9]))])
-    events = rig.say(
-        conversation.id, "bo ngay 9", ready_trip, ready_trip.plan_revision, language="vi"
-    )
-    assert spoken(events).startswith("Mình không thể thay đổi như vậy")
 
 
 def test_hotel_cards_with_unknown_sources_only_give_no_cards(db_pool, db_conn, conversation):

@@ -19,7 +19,7 @@ from db.repositories.trips import TripRow
 from domain.booking import BookingDates, dates_errors
 from domain.discovery import DEFAULT_ORIGIN, RequestDraft, answer_for
 from domain.plan import Plan
-from domain.trip_request import Language, TripRequest, language_of, today_in_vietnam
+from domain.trip_request import TripRequest, today_in_vietnam
 from orchestration.events import ChatEvent
 
 if TYPE_CHECKING:
@@ -57,16 +57,6 @@ class ChatTurn:
     # The visitor's current city (or Hà Nội): the origin when the message, the trip and the
     # draft name none. Never written to the draft
     default_origin: str = DEFAULT_ORIGIN
-    # The language of the interface the message was typed in; None when the client did not send it
-    language: Language | None = None
-
-    # The language of the fixed replies: Vietnamese when the message has a Vietnamese letter, else
-    # the interface's, which covers Vietnamese typed without accents
-    @property
-    def reply_language(self) -> Language:
-        if language_of(self.message.content) == "vi":
-            return "vi"
-        return self.language or "en"
 
 
 # Everything a handler may put in front of the model for one turn
@@ -99,7 +89,6 @@ def prepare_message(
     follow_up: FollowUp | None = None,
     today: date | None = None,
     default_origin: str | None = None,
-    language: Language | None = None,
 ) -> ChatTurn:
     conversation = conversations.get_conversation(conn, conversation_id)
     trip = None
@@ -131,7 +120,6 @@ def prepare_message(
         follow_up,
         conversation.chat_model,
         default_origin or DEFAULT_ORIGIN,
-        language,
     )
 
 

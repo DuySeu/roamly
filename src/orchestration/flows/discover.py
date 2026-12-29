@@ -185,7 +185,7 @@ def _suggest(
     metadata: dict[str, Any] = {"kind": "suggestions", "search": status, "cards": []}
     reply = result.reply
     if status in ("failed", "quota"):
-        reply += f"\n\n{localized(turn.reply_language, NOT_SEARCHED)}"
+        reply += f"\n\n{localized(turn.message.content, NOT_SEARCHED)}"
     spoken: list[str] = []
     try:
         for event in token_events(reply):

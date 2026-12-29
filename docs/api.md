@@ -507,7 +507,6 @@ Payload:
 | `origin` | không | Nơi xuất phát trên thẻ vé; frontend chỉ gửi khi người dùng sửa ô này. Không gửi thì dùng `prefill.origin` của thẻ |
 | `destination` | không | Điểm đến (vé) hoặc nơi ở (khách sạn) trên thẻ; frontend chỉ gửi khi người dùng sửa ô này. Không gửi thì dùng `prefill.destination`. Không được lưu vào `request_draft`. Khi `origin` hoặc `destination` khác `prefill`, server viết lại câu tìm từ hai nơi này thay cho `query` của thẻ |
 | `default_origin` | không | Thành phố hiện tại của người dùng (từ `GET /weather/current`), 1 đến 200 ký tự; không gửi thì là "Hà Nội". Không được lưu |
-| `language` | không | Ngôn ngữ giao diện, `en` hoặc `vi`. Câu trả lời cố định dùng tiếng Việt khi `content` có chữ cái tiếng Việt, còn lại theo field này; không gửi thì là tiếng Anh |
 
 Ngày và nơi xuất phát chọn trên thẻ được ghi vào `request_draft` khi draft chưa có.
 

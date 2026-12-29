@@ -271,7 +271,7 @@ def _search(
             (NO_RESULTS, SEE_LINKS) if status == "empty" else (SEARCH_FAILED, SEE_LINKS_OR_RETRY)
         )
         after = see if where else ASK_PLACE[kind]
-        reply = " ".join(localized(turn.reply_language, texts) for texts in (said, after))
+        reply = " ".join(localized(turn.message.content, texts) for texts in (said, after))
     elif kind == "hotel":
         yield progress_event("writing_options")
         hotel = BookingAgent(deps.router).hotels(content, call_ctx)
@@ -367,7 +367,7 @@ def _ask_dates(
     turn: ChatTurn, deps: ChatDeps, kind: BookingKind, query: str, prefill: Mapping[str, Any]
 ) -> Iterator[ChatEvent]:
     metadata = {"kind": kind, "status": "need_dates", "query": query, "prefill": dict(prefill)}
-    text = localized(turn.reply_language, ASK_DATES[kind])
+    text = localized(turn.message.content, ASK_DATES[kind])
     with deps.pool.connection() as conn:
         card = messages.add_message(
             conn, turn.conversation_id, "assistant", text, "booking_search", metadata

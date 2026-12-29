@@ -792,15 +792,6 @@ describe("ChatPanel with the visitor's location", () => {
     watch.stop();
   });
 
-  it("sends_the_interface_language", async () => {
-    const { user } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);
-    await screen.findByText(/three places that fit a cool/);
-    const watch = watchChatBodies();
-    await user.type(composer(), "Is December cold?{Enter}");
-    await waitFor(() => expect(watch.bodies.at(-1)).toMatchObject({ language: "en" }));
-    watch.stop();
-  });
-
   it("omits_default_origin_when_the_location_is_unknown", async () => {
     fakeIpLocation("deny");
     const { user } = renderApp(`/chat/${SEED_CONVERSATION_ID}`);

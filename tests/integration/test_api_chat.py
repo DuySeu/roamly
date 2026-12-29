@@ -560,15 +560,6 @@ def test_patch_cancel_on_a_questionnaire_conflicts(db_pool, db_conn, conversatio
     assert response.status_code == 409
 
 
-def test_chat_language_picks_the_fixed_reply_and_is_checked(db_pool, conversation):
-    client, _ = chat_client(db_pool, [route("hotel_search")])
-    events = send(client, conversation.id, "tim khach san", language="vi")
-    text = "".join(data["text"] for name, data in events if name == "token")
-    assert text == "Bạn định nhận phòng và trả phòng ngày nào?"
-    body = {"conversation_id": str(conversation.id), "content": "hi", "language": "fr"}
-    assert client.post("/chat", json=body).status_code == 422
-
-
 @pytest.mark.parametrize("default_origin", ["", "   ", "x" * 201])
 def test_chat_body_rejects_blank_or_too_long_default_origin(
     db_pool, db_conn, conversation, default_origin

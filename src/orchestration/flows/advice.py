@@ -74,7 +74,7 @@ def run(
     for text in AdviceAgent(deps.router).from_sources(content, call_ctx):
         yield ChatEvent("token", {"text": text})
     if not is_searched:
-        yield from token_events(f"\n\n{localized(turn.reply_language, NOT_SEARCHED)}")
+        yield from token_events(f"\n\n{localized(turn.message.content, NOT_SEARCHED)}")
 
 
 # The http(s) sources numbered from 1 in saved order, each with its row; the model cites them as

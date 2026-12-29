@@ -114,7 +114,7 @@ def _dispatch(turn: ChatTurn, deps: ChatDeps, reply: Reply) -> Iterator[ChatEven
             logger.info("chat flow: blocked by guard %s (%s)", verdict.blocked_by, category)
             reply.intent = "advice"
             reply.metadata = {"blocked": True, "guard": verdict.blocked_by, "category": category}
-            yield from token_events(localized(turn.reply_language, OFF_TOPIC))
+            yield from token_events(localized(turn.message.content, OFF_TOPIC))
             return
 
     yield progress_event("understanding_request")
@@ -140,9 +140,9 @@ def _dispatch(turn: ChatTurn, deps: ChatDeps, reply: Reply) -> Iterator[ChatEven
         # A flow that saved its own message left no intent: the note becomes a message after it
         if reply.intent is None:
             reply.intent, reply.parts = "advice", []
-        language = turn.reply_language
-        work = localized(language, FLOW_WORK[flow])
-        yield from token_events(f"\n\n{localized(language, REST_NOTE).format(work=work)}")
+        message = turn.message.content
+        work = localized(message, FLOW_WORK[flow])
+        yield from token_events(f"\n\n{localized(message, REST_NOTE).format(work=work)}")
 
 
 # Run the task's flow; reply gets an intent only when the flow leaves the saving to save_reply
