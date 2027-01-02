@@ -24,7 +24,8 @@ from models.model_router import CallContext
 
 class DestinationSuggestAgent(BaseAgent):
     # Write the reply and the cards from the sources; known_source_ids are the ids the research holds
-    # conversation is the rendered <conversation> block, "" when there is none
+    # conversation is the rendered <conversation> block, "" when there is none; real_trips holds the
+    # lines of the stored destinations that suit the draft, "" when none does
     def run(
         self,
         draft: Mapping[str, Any],
@@ -34,6 +35,7 @@ class DestinationSuggestAgent(BaseAgent):
         known_source_ids: frozenset[int],
         message: str,
         ctx: CallContext,
+        real_trips: str = "",
     ) -> SuggestionsReply:
         # A card with an unsupported country is dropped; no card left is an error to repair
         def check(value: SuggestionsReply) -> list[str]:
@@ -44,7 +46,7 @@ class DestinationSuggestAgent(BaseAgent):
                 "the place is in"
             ]
 
-        content = discovery_content(today, draft, conversation, message, sources)
+        content = discovery_content(today, draft, conversation, message, sources, real_trips)
         reply = self.ask_json(
             "suggest_destinations",
             destination_suggest_prompt,

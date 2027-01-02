@@ -96,6 +96,14 @@ def drop_past_dates(draft: RequestDraft, today: date) -> RequestDraft:
     return draft
 
 
+# The month of the trip, 1 to 12: from the start date, else from the English month name
+def draft_month(draft: RequestDraft) -> int | None:
+    if draft.start_date is not None:
+        return draft.start_date.month
+    name = (draft.month or "").strip().capitalize()
+    return MONTHS.index(name) + 1 if name in MONTHS else None
+
+
 # The cards worth showing: a supported country, and only source ids the research really holds
 def usable_cards(
     cards: tuple[SuggestionCard, ...], known: frozenset[int]
@@ -128,18 +136,20 @@ def usable_rankings(
 
 
 # The user message of a discovery call: the tagged context in a fixed order, empty parts left out
-# sources is None for the actions that do not search
+# sources is None for the actions that do not search; real_trips is "" when no stored trip suits
 def discovery_content(
     today: date,
     draft: Mapping[str, Any],
     conversation: str,
     message: str,
     sources: str | None = None,
+    real_trips: str = "",
 ) -> str:
     parts = [
         f"<today>{today.isoformat()}</today>",
         f"<draft>\n{json.dumps(draft, ensure_ascii=False, default=str)}\n</draft>",
         f"<sources>\n{sources or 'none'}\n</sources>" if sources is not None else "",
+        f"<real_trips>\n{real_trips}\n</real_trips>" if real_trips else "",
         conversation,
         f"<request>\n{message}\n</request>",
     ]

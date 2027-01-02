@@ -122,6 +122,15 @@ PYTHONPATH=src watchfiles --filter python service.worker.worker.main src        
 cd frontend && npm install && npm run dev                                         # frontend
 ```
 
+Kho chuyến đi thật (tùy chọn): đặt các file Excel đã điền theo `data/trip-template.xlsx` vào `data/trips/` (không vào git), xem báo cáo trước rồi nhập. Mỗi lần nhập thay toàn bộ kho, có một file lỗi thì không ghi gì. Lệnh ghi vào database mà `DB_*` trỏ tới.
+
+```bash
+PYTHONPATH=src python scripts/import_trips.py data/trips --check   # chỉ in báo cáo: điểm đến khớp nơi nào, ghi chú cần soát
+PYTHONPATH=src python scripts/import_trips.py data/trips
+```
+
+Sau khi nhập, xem kho ở `/dashboard?tab=ontology`.
+
 Test và lint (CI chạy cùng các lệnh này trên mỗi pull request vào `main`):
 
 ```bash

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -31,6 +32,32 @@ TransportMode = Literal[LegMode, "walk"]
 LocalMode = Literal["walk", "motorbike", "car", "bus"]
 Language = Literal["en", "vi"]
 BudgetScope = Literal["per_person", "total"]
+
+# The travel styles as the Excel file names them
+STYLE_LABELS: Mapping[Language, Mapping[TravelStyle, str]] = {
+    "en": {
+        "relax": "Relax",
+        "adventure": "Adventure",
+        "culture": "Culture",
+        "food": "Food",
+        "nature": "Nature",
+        "nightlife": "Nightlife",
+        "shopping": "Shopping",
+        "luxury": "Luxury",
+        "budget": "Budget",
+    },
+    "vi": {
+        "relax": "Nghỉ dưỡng",
+        "adventure": "Phiêu lưu",
+        "culture": "Văn hóa",
+        "food": "Ẩm thực",
+        "nature": "Thiên nhiên",
+        "nightlife": "Cuộc sống về đêm",
+        "shopping": "Mua sắm",
+        "luxury": "Sang trọng",
+        "budget": "Tiết kiệm",
+    },
+}
 
 
 # "vi" when the text has a Vietnamese letter, else "en".

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import calendar
 from collections import Counter
 from collections.abc import Sequence
 from decimal import Decimal
 
 from db.repositories.messages import MessageRow
 from db.repositories.research import SourceRow
+from domain.destination_ranking import RankedPlace
 from domain.trip_request import VIETNAMESE_LETTER, budget_total_vnd
 from orchestration.state_manager import ChatContext, message_for_model
 from planning.plan_editor import compact_plan
@@ -38,6 +40,31 @@ def sources_text(rows: Sequence[SourceRow]) -> str:
         f'url="{data_text(s.url)}">{data_text(s.snippet)}</source>'
         for s in rows
     )
+
+
+# The real trips as one line per destination; the cost is what the trip would cost this visitor
+def real_trips_text(places: Sequence[RankedPlace]) -> str:
+    lines = []
+    for place in places:
+        facts, seen = place.facts, place.real_trips
+        if place.estimate_vnd is None:
+            cost = "unknown"
+        else:
+            travel = "travel included" if seen.includes_travel else "travel not included"
+            basis = "paid" if seen.basis == "actual" else "planned"
+            cost = f"about {place.estimate_vnd:,} VND per person ({basis} costs, {travel})"
+        months = sorted({month for trip in facts.trips for month in trip.months})
+        parts = [
+            f"{facts.name} ({facts.country})",
+            f"trips: {seen.trips}",
+            f"cost: {cost}",
+            f"days: {seen.min_days} to {seen.max_days}",
+            f"months: {', '.join(calendar.month_name[month] for month in months)}",
+            f"places: {', '.join(facts.places)}" if facts.places else "",
+            f"notes: {' / '.join(facts.notes)}" if facts.notes else "",
+        ]
+        lines.append(data_text("; ".join(part for part in parts if part)))
+    return "\n".join(lines)
 
 
 # The conversation as "role: text" lines inside <conversation>, or "" when there is none

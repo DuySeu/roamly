@@ -1,6 +1,6 @@
 import { ExternalLink } from "lucide-react";
 import { useId } from "react";
-import type { SuggestionCard as Card } from "../api/api.types.ts";
+import type { SuggestionCard as Card, RealTrips } from "../api/api.types.ts";
 import { sourceLabel } from "../chat/citations.ts";
 import { formatMonths, locale } from "../format/dates.ts";
 import { formatMoney } from "../format/money.ts";
@@ -18,7 +18,7 @@ interface Props {
 }
 
 // One suggested destination in the comparison list: how well it fits, what it offers and its downside,
-// then length, rough cost and best months, its sources, and a way to plan it
+// then length, rough cost and best months, what real trips there cost, its sources, and a way to plan it
 export function SuggestionCard({ card, number, isBusy, onPlan }: Props) {
   const t = useT();
   const titleId = useId();
@@ -59,6 +59,7 @@ export function SuggestionCard({ card, number, isBusy, onPlan }: Props) {
       )}
       {card.fit_if && <p className="text-sm text-muted-foreground">{t("suggestion.fitIf", { when: card.fit_if })}</p>}
       <p className="text-sm font-medium tabular-nums">{facts.join(" · ")}</p>
+      {card.real_trips && <RealTripLine real={card.real_trips} />}
       {sources.length > 0 ? (
         <div className="flex flex-col gap-1 text-sm">
           <p className="text-muted-foreground">{t("suggestion.sources")}</p>
@@ -85,6 +86,27 @@ export function SuggestionCard({ card, number, isBusy, onPlan }: Props) {
         {t("suggestion.plan")}
       </button>
     </article>
+  );
+}
+
+// How many real trips went there, what they cost per person and how long they were
+function RealTripLine({ real }: { real: RealTrips }) {
+  const t = useT();
+  const { lang } = useLanguage();
+  const cost =
+    real.basis !== null && real.cost_per_person_vnd !== null
+      ? t(`suggestion.realCost.${real.basis}`, { amount: formatMoney(real.cost_per_person_vnd, "VND", lang) })
+      : null;
+  const facts = [
+    cost,
+    t("suggestion.realDays", { days: real.min_days === real.max_days ? real.min_days : `${real.min_days}-${real.max_days}` }),
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <p className="text-sm text-muted-foreground tabular-nums">
+      {t("suggestion.realTrips", { count: real.trips, facts: cost && !real.includes_travel ? t("suggestion.realNoTravel", { facts }) : facts })}
+    </p>
   );
 }
 

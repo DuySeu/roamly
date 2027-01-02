@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { HealthStats, StatCount, UsageDays, UsageStats } from "../api/api.types.ts";
 import { useHealthStats, useUsageStats } from "../api/stats.ts";
 import { BarList } from "../components/BarList.tsx";
 import { DailyChart } from "../components/DailyChart.tsx";
+import { Failure } from "../components/Failure.tsx";
 import { StatTile } from "../components/StatTile.tsx";
+import { Tabs } from "../components/Tabs.tsx";
 import { formatDateTime, formatDay, locale } from "../format/dates.ts";
 import { formatMoney } from "../format/money.ts";
 import { errorKey } from "../i18n/errorKey.ts";
@@ -12,6 +14,15 @@ import { type MessageKey, type Translate, useLanguage, useT } from "../i18n/Lang
 import { BUTTON, CARD, SKELETON, TITLE } from "../styles/recipes.ts";
 import { blockTone, errorTone, llmTone, queueTone } from "./dashboardTone.ts";
 
+// The graph libraries are only needed here, so they load with the tab. A chunk can be gone after a
+// deploy; then only a reload of the page finds the new one
+const OntologyTab = lazy(() =>
+  import("../ontology/OntologyTab.tsx").then(
+    (module) => ({ default: module.OntologyTab }),
+    () => ({ default: LoadFailure }),
+  ),
+);
+const TABS = ["overview", "ontology"] as const;
 const RANGES: UsageDays[] = [7, 30, 90];
 const DEFAULT_RANGE: UsageDays = 30;
 const NONE = "-";
@@ -43,15 +54,44 @@ const STYLE_KEY: Record<string, MessageKey> = {
   budget: "style.budget",
 };
 
-// System health (refreshed every 30 seconds) above usage over 7, 30 or 90 days
+// The dashboard's two tabs; the open one is in the URL
 export function DashboardPage() {
+  const t = useT();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = TABS.find((id) => id === searchParams.get("tab")) ?? "overview";
+
+  // Keep the other parameters, so the overview comes back with the same range
+  const handleTabChange = (next: (typeof TABS)[number]) => {
+    const params = new URLSearchParams(searchParams);
+    params.set("tab", next);
+    setSearchParams(params, { replace: true });
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      <h1 className={TITLE.page}>{t("dashboard.title")}</h1>
+      <Tabs idPrefix="dashboard" label={t("dashboard.tabs.label")} items={TABS.map((id) => ({ id, label: t(`dashboard.tabs.${id}`) }))} active={tab} onChange={handleTabChange} />
+      <div role="tabpanel" id={`dashboard-panel-${tab}`} aria-labelledby={`dashboard-tab-${tab}`}>
+        {tab === "overview" ? (
+          <Overview />
+        ) : (
+          <Suspense fallback={<div className={`${SKELETON} h-96`} aria-label={t("home.loading")} />}>
+            <OntologyTab />
+          </Suspense>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// System health (refreshed every 30 seconds) above usage over 7, 30 or 90 days
+function Overview() {
   const t = useT();
   const [searchParams, setSearchParams] = useSearchParams();
   const days = RANGES.find((d) => String(d) === searchParams.get("days")) ?? DEFAULT_RANGE;
 
   return (
     <div className="flex flex-col gap-8">
-      <h1 className={TITLE.page}>{t("dashboard.title")}</h1>
       <HealthSection />
       <section aria-labelledby="dashboard-usage" className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -274,17 +314,10 @@ function UsageBody({ data }: { data: UsageStats }) {
   );
 }
 
-// An error line with a retry button
-function Failure({ message, onRetry }: { message: string; onRetry(): void }) {
+// Shown in place of the ontology tab when its code could not be loaded
+function LoadFailure() {
   const t = useT();
-  return (
-    <div className="flex flex-wrap items-center gap-4 text-destructive" role="alert">
-      <p>{message}</p>
-      <button type="button" className={BUTTON.secondary} onClick={onRetry}>
-        {t("common.retry")}
-      </button>
-    </div>
-  );
+  return <Failure message={t("errors.network_error")} onRetry={() => window.location.reload()} />;
 }
 
 function numberFormat(lang: "en" | "vi"): Intl.NumberFormat {

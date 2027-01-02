@@ -11,3 +11,5 @@ frontend/node_modules
 frontend/dist
 docs
 tests
+# Excel files of real trips: imported from the machine that has them, never shipped
+data/trips

@@ -74,6 +74,24 @@ describe("DashboardPage", () => {
     expect(within(latency).getByText("- / -")).toBeInTheDocument();
   });
 
+  it("opens_the_overview_by_default", async () => {
+    renderApp("/dashboard?tab=unknown");
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("group", { name: "LLM calls today" })).toBeInTheDocument();
+  });
+
+  it("arrow_keys_move_between_the_tabs", async () => {
+    const { user } = renderApp("/dashboard?days=90");
+    screen.getByRole("tab", { name: "Overview" }).focus();
+    await user.keyboard("{ArrowRight}");
+    const ontology = screen.getByRole("tab", { name: "Ontology" });
+    expect(ontology).toHaveFocus();
+    expect(ontology).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("group", { name: "LLM calls today" })).not.toBeInTheDocument();
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByRole("button", { name: "90 days" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("sidebar_settings_menu_links_to_dashboard", async () => {
     const { user } = renderApp("/");
     await user.click(screen.getByRole("button", { name: "Settings" }));
