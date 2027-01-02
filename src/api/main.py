@@ -24,7 +24,7 @@ from fastapi.responses import FileResponse
 from api.deps import AppDeps, build_limiters, limit_api
 from api.errors import register_error_handlers
 from api.middleware import REQUEST_ID_HEADER, BodyLimitMiddleware, RequestIdMiddleware
-from api.routes import chat, exports, health, models, places, stats, trips, users, weather
+from api.routes import chat, exports, health, models, ontology, places, stats, trips, users, weather
 from core.config import config
 from core.exceptions import NotFound
 from core.logger import setup_logging
@@ -49,6 +49,7 @@ API_ROUTERS: tuple[APIRouter, ...] = (
     chat.router,
     stats.router,
     models.router,
+    ontology.router,
     weather.router,
 )
 

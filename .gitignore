@@ -12,4 +12,7 @@ __pycache__/
 skills-lock.json
 
 !data/docs/.gitkeep
+
+# Excel files of real trips, read by scripts/import_trips.py
+data/trips/
 .superpowers/

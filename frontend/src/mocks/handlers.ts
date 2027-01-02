@@ -7,6 +7,7 @@ import {
   type FlightDates,
   type HotelDates,
   type Message,
+  type OntologyNodeDetail,
   type RequestDraft,
   TRAVEL_STYLES,
   type Trip,
@@ -20,7 +21,7 @@ import { IP_LOCATION_URL } from "../api/location.ts";
 import { addDays, todayInVietnam, tripDays } from "../format/dates.ts";
 import { COUNTRY_CURRENCY } from "../format/money.ts";
 import { type ScriptFollowUp, scriptReply } from "./chatScript.ts";
-import { CURRENT_LOCATION, HEALTH_STATS, MODELS, PLACES, usageStats } from "./fixtures.ts";
+import { CURRENT_LOCATION, HEALTH_STATS, MODELS, ONTOLOGY_EDGES, ONTOLOGY_NODES, ONTOLOGY_REAL_TRIPS, ONTOLOGY_SCHEMA, PLACES, usageStats } from "./fixtures.ts";
 import { type MockMessage, type MockTrip, mockDb, REPLAN_HEAD_START_MS } from "./mockDb.ts";
 
 const MAX_NAME = 50;
@@ -264,6 +265,29 @@ export const handlers = [
     const days = Number(new URL(request.url).searchParams.get("days") ?? "30");
     if (days !== 7 && days !== 30 && days !== 90) return fail(422, "invalid_request", "query.days: Input should be 7, 30 or 90");
     return ok(usageStats(days, todayInVietnam(mockDb.now())));
+  }),
+
+  // GET /ontology - The definition of the collection of real trips
+  http.get(apiUrl("/ontology"), () => ok(ONTOLOGY_SCHEMA)),
+
+  // GET /ontology/nodes - Nodes by type and text, ignoring case and accents
+  http.get(apiUrl("/ontology/nodes"), ({ request }) => {
+    const params = new URL(request.url).searchParams;
+    const [type, q] = [params.get("type"), fold(params.get("q") ?? "")];
+    const found = ONTOLOGY_NODES.filter((n) => (type === null || n.type === type) && fold(n.label).includes(q));
+    return ok(found.toSorted((a, b) => a.type.localeCompare(b.type) || a.label.localeCompare(b.label)));
+  }),
+
+  // GET /ontology/nodes/:id - A node and its neighbours
+  http.get(apiUrl("/ontology/nodes/:id"), ({ params }) => {
+    const id = Number(params.id);
+    const node = ONTOLOGY_NODES.find((n) => n.id === id);
+    if (!node) return notFound();
+    const neighbours = ONTOLOGY_EDGES.filter(([, source, target]) => source === id || target === id).flatMap(([edge, source, target]) => {
+      const other = ONTOLOGY_NODES.find((n) => n.id === (source === id ? target : source));
+      return other ? [{ edge, direction: source === id ? ("out" as const) : ("in" as const), node: other }] : [];
+    });
+    return ok({ node, neighbours, truncated: false, real_trips: ONTOLOGY_REAL_TRIPS[id] ?? null } satisfies OntologyNodeDetail);
   }),
 
   // GET /places - Destination search, ignoring case and accents

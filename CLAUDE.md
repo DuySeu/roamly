@@ -14,6 +14,7 @@ Dependencies are managed with uv (`pyproject.toml` + `uv.lock`) and installed in
 UV_PROJECT_ENVIRONMENT=../.venv uv sync --inexact   # install everything into ../.venv
 docker compose up -d db                   # Postgres 17, credentials from DB_* in .env
 PYTHONPATH=src UV_PROJECT_ENVIRONMENT=../.venv uv run python scripts/migrate.py   # apply sql/migrations
+PYTHONPATH=src UV_PROJECT_ENVIRONMENT=../.venv uv run python scripts/import_trips.py data/trips --check   # report on the real-trip Excel files; without --check, replace the ontology tables with them
 UV_PROJECT_ENVIRONMENT=../.venv uv run pytest                             # all tests
 UV_PROJECT_ENVIRONMENT=../.venv uv run pytest tests/unit                  # no database needed
 UV_PROJECT_ENVIRONMENT=../.venv uv run pytest tests/integration/test_schema.py::test_only_one_active_job_per_trip   # one test
@@ -43,6 +44,7 @@ LLM calls per chat message are kept to the minimum. Only two are always made: on
 - Queries live in `sql/queries/<area>.sql` as blocks headed `-- name: <query_name>`, loaded with `db.queries.load_queries`; repositories (`src/db/repositories`) use them with psycopg 3, no ORM.
 - Enum-like columns are `text` + `CHECK`, so adding a value is a one-line migration. Business rules the database can hold (30-day trip limit, local currency only abroad, one active job per trip, research rows owned by exactly one of trip or conversation) are constraints, and `tests/integration/test_schema.py` pins them.
 - User names are unique on the generated `name_key = lower(btrim(name))`. This relies on Postgres's builtin `C.UTF-8` locale (set via `POSTGRES_INITDB_ARGS` in `docker-compose.yml`) so Vietnamese capitals fold correctly; app code must NFC-normalize names before insert.
+- `ontology_nodes` / `ontology_edges` hold the shared collection of real trips. `src/domain/ontology.py` declares every node, property (with its Excel cell) and edge, so changing the ontology needs a new import, not a migration; their `type` columns have no `CHECK` on purpose.
 - A trip holds one plan (`trips.plan` JSONB); every edit or re-plan overwrites it and no history is kept. Writes bump `trips.plan_revision` and apply only if it still equals the client's value. A re-plan's new request waits in `jobs.request` and is written to the trip together with the new plan.
 
 ## Docs

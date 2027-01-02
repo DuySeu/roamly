@@ -8,6 +8,7 @@ from __future__ import annotations
 import calendar
 import logging
 from collections.abc import Iterator, Mapping
+from dataclasses import asdict
 from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
@@ -16,15 +17,18 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agents.destination_suggest_agent import DestinationSuggestAgent
 from core.exceptions import Conflict
-from db.repositories import conversations, messages, research
+from db.repositories import conversations, messages, ontology, research
 from db.repositories.research import SourceInput
+from domain.destination_ranking import needs_of, rank_places
 from domain.discovery import (
     RequestDraft,
+    draft_month,
     drop_past_dates,
     first_missing_step,
     merge_draft,
     questionnaire_metadata,
 )
+from domain.trip_graph import destination_key
 from domain.trip_request import (
     VIETNAMESE_LETTER,
     BudgetScope,
@@ -36,7 +40,7 @@ from domain.trip_request import (
 from models.model_router import CallContext
 from orchestration.events import ChatEvent, metadata_event, progress_event, token_events
 from orchestration.flows.advice import cited_sources
-from orchestration.prompt_text import conversation_text, localized, sources_text
+from orchestration.prompt_text import conversation_text, localized, real_trips_text, sources_text
 from orchestration.state_manager import HISTORY_MESSAGES
 from orchestration.web_search import NOT_SEARCHED, SearchStatus, combined_status, search_web
 from research.queries import STYLES_VI
@@ -72,11 +76,7 @@ class DiscoverParams(BaseModel):
 
 # Web search queries from the draft, in Vietnamese or English
 def discovery_queries(draft: RequestDraft, language: Language) -> tuple[str, ...]:
-    month = draft.start_date.month if draft.start_date else None
-    if month is None and draft.month:
-        names = {name.lower(): n for n, name in enumerate(calendar.month_name) if name}
-        month = names.get(draft.month.strip().lower())
-
+    month = draft_month(draft)
     if language == "vi":
         style = ", ".join(STYLES_VI[s] for s in draft.travel_styles)
         when = f"tháng {month}" if month else ""
@@ -143,8 +143,8 @@ def _close(conn: Any, card_id: Any, metadata: Mapping[str, Any]) -> None:
         raise Conflict(f"questionnaire {card_id} is already closed")
 
 
-# Search with queries made from the draft, ask the model once for the reply and the cards, stream
-# the reply, then send the cards; the message is saved when the stream ends, fails or is closed
+# Search with queries made from the draft, pick the stored real trips that suit it, ask the model
+# once for the reply and the cards, stream the reply, then send the cards; the message is saved when the stream ends, fails or is closed
 def _suggest(
     turn: ChatTurn, deps: ChatDeps, call_ctx: CallContext, known: Mapping[str, Any]
 ) -> Iterator[ChatEvent]:
@@ -168,6 +168,7 @@ def _suggest(
             kind="chat",
             items=[SourceInput(h.title, h.url, h.content) for h in hits],
         )
+        places = rank_places(ontology.destination_facts(conn), needs_of(draft_now))
     yield progress_event("suggesting_destinations")
     result = DestinationSuggestAgent(deps.router).run(
         seen,
@@ -177,7 +178,10 @@ def _suggest(
         frozenset(s.id for s in saved),
         message,
         call_ctx,
+        real_trips_text(places),
     )
+    # Only a place the model was shown this turn: the card's text then rests on the same numbers
+    shown = {destination_key(p.facts.country, p.facts.name): asdict(p.real_trips) for p in places}
     metadata: dict[str, Any] = {
         "kind": "suggestions",
         "search": status,
@@ -193,16 +197,15 @@ def _suggest(
             spoken.append(event.data["text"])
             yield event
         # Each card carries its pages' links, so a saved message still opens them
-        metadata["cards"] = [
-            {
+        for card in result.cards:
+            cited = cited_sources([s for s in saved if s.id in card.source_ids])
+            shown_card = {
                 **card.model_dump(mode="json"),
-                "sources": [
-                    source
-                    for source, _ in cited_sources([s for s in saved if s.id in card.source_ids])
-                ][:MAX_CARD_SOURCES],
+                "sources": [source for source, _ in cited][:MAX_CARD_SOURCES],
             }
-            for card in result.cards
-        ]
+            if real_trips := shown.get(destination_key(card.country_code, card.name)):
+                shown_card["real_trips"] = real_trips
+            metadata["cards"].append(shown_card)
         metadata["rankings"] = [r.model_dump(mode="json") for r in result.rankings]
         yield metadata_event(None, metadata)
     finally:

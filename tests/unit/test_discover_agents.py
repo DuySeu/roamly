@@ -95,6 +95,16 @@ def test_suggest_prompt_says_none_when_there_are_no_sources():
     assert "<conversation>" not in content
 
 
+def test_suggest_prompt_holds_the_real_trips_after_the_sources():
+    provider = FakeProvider([suggest_answer(card("Krabi", "TH"))])
+    router, _ = make_router(provider)
+    DestinationSuggestAgent(router).run(
+        DRAFT, TODAY, "", SOURCES, frozenset(), "where to go?", CTX, "Huế (VN)"
+    )
+    content = user_content(provider)
+    assert f"{SOURCES}\n</sources>\n\n<real_trips>\nHuế (VN)\n</real_trips>" in content
+
+
 def test_suggest_agent_drops_a_card_with_an_unsupported_country():
     provider = FakeProvider([suggest_answer(card("Atlantis", "ZZ"), card("Krabi", "TH"))])
     result = suggest(provider)

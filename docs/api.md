@@ -65,6 +65,9 @@ Văn bản tự do (tên, địa điểm, ghi chú, tin nhắn) được chuẩn
 | GET | `/models` | Các chat model người dùng được chọn, theo provider đang dùng |
 | GET | `/stats/health` | Sức khỏe hệ thống: lượt gọi LLM so với trần, lỗi, hàng đợi job, provider bị chặn |
 | GET | `/stats/usage` | Số liệu người dùng, trip và chat trong 7, 30 hoặc 90 ngày |
+| GET | `/ontology` | Định nghĩa ontology của kho chuyến đi thật và số node mỗi loại |
+| GET | `/ontology/nodes` | Tìm node theo loại và theo chữ |
+| GET | `/ontology/nodes/{node_id}` | Một node, các node kề và số liệu của điểm đến |
 
 ## Health
 
@@ -416,7 +419,7 @@ Output 200, `data` là `ConversationOut` thêm `messages`:
 
 - Thẻ hỏi nhu cầu: `step` là bước xa nhất khách đã trả lời (0 khi chưa trả lời bước nào), `answers` là các trường `RequestDraft` đã biết, `choices` ghi id nút khách bấm theo số bước (`null` khi khách nhập tay hoặc bỏ qua). Tin nhắn `ask` cũ (trước migration 0004) có `status = done`, `answers` rỗng và `content` là câu hỏi dạng text.
 - `dates` của kết quả: `{"check_in", "check_out"}` cho khách sạn, `{"depart", "return"}` cho vé (`return` có thể `null`); `null` ở tin nhắn khách sạn cũ trước migration 0004.
-- Thẻ gợi ý (`SuggestionCard`, `src/domain/discovery.py:58`): `name`, `country_code`, `fit` (`{"level": "good" | "other", "label": "..."}`, `good` là hợp với phong cách du lịch khách đã chọn), `scenery`, `relaxation`, `experience` (`""` khi model không có gì chắc chắn để nói), `downside` (luôn có), `fit_if`, `length_days`, `est_cost_per_person_vnd`, `best_months` (`[]` khi khách chưa cho biết tháng hoặc ngày đi), `source_ids`, cộng `sources` do server gắn: tối đa 3 `{"n", "title", "url"}` của các nguồn thẻ dẫn, chỉ url http(s), `[]` khi không có. Tin nhắn cũ có `why` và `highlights` thay cho `fit`, `scenery`, `relaxation`, `experience`, `downside`, `fit_if`, và có thể không có `sources`.
+- Thẻ gợi ý (`SuggestionCard`, `src/domain/discovery.py:58`): `name`, `country_code`, `fit` (`{"level": "good" | "other", "label": "..."}`, `good` là hợp với phong cách du lịch khách đã chọn), `scenery`, `relaxation`, `experience` (`""` khi model không có gì chắc chắn để nói), `downside` (luôn có), `fit_if`, `length_days`, `est_cost_per_person_vnd`, `best_months` (`[]` khi khách chưa cho biết tháng hoặc ngày đi), `source_ids`, cộng `sources` do server gắn: tối đa 3 `{"n", "title", "url"}` của các nguồn thẻ dẫn, chỉ url http(s), `[]` khi không có. Thẻ trùng với một điểm đến trong kho chuyến đi thật mà model được xem ở lượt đó còn có `real_trips`: `{"trips", "basis": "actual" | "planned" | null, "cost_per_person_vnd", "includes_travel", "min_days", "max_days"}`, do server tính (cùng dạng và cách tính với `real_trips` của [Ontology](#ontology), nơi đi là nơi đi của khách); không khớp thì không có khóa này. Tin nhắn cũ có `why` và `highlights` thay cho `fit`, `scenery`, `relaxation`, `experience`, `downside`, `fit_if`, và có thể không có `sources`.
 - Thẻ khách sạn (`HotelCard`, `src/domain/booking.py:131`): `name`, `area`, `stars` (1-5 hoặc `null`), `price_per_night` (số hoặc `null`), `price_currency`, `highlights`, `source_id`, `url`. Thẻ vé (`FlightCard`, `src/domain/booking.py:166`): `carrier`, `mode` (`flight`, `train`, `bus`, `car`, `motorbike`, `boat`), `route`, `duration_text`, `price_from` (số hoặc `null`), `price_currency`, `highlights`, `source_id`, `url`. `url` do server gắn từ nguồn; tối đa 6 thẻ, thẻ có giá đứng trước.
 - Link đặt chỗ (`src/domain/booking.py`) do code dựng, không qua model, mỗi link là `{"site", "url"}` mở trang tìm kiếm của site với đúng ngày và số khách, để khách xem giá thật; giá trên thẻ chỉ là giá tham khảo. Số khách lấy từ trip đang mở, rồi `request_draft.travelers`, mặc định 2 (khách sạn) hoặc 1 (vé). Mỗi thẻ khách sạn có thêm `links`: Booking.com và Agoda tìm theo "tên khách sạn, nơi ở". `links` của tin nhắn tìm theo nơi chung: khách sạn là Booking.com và Agoda cho nơi ở; vé là Google Flights cho tuyến và ngày, thêm Skyscanner khi cả hai nơi có sân bay trong bảng mã sân bay Việt Nam. Nơi ở và điểm đến do model đọc ra (`place`, `destination`), không có thì lấy điểm đến của trip đang mở hoặc `request_draft`; vẫn không có thì `links` rỗng.
 - Form tạo trip chỉ đi từ `open` sang `created` (qua `POST /trips` với `message_id`) hoặc `canceled` (qua `PATCH` bên dưới).
@@ -460,10 +463,10 @@ Payload trả lời thẻ hỏi nhu cầu đang `open`:
 | Field | Bắt buộc | Ràng buộc |
 |---|---|---|
 | `step` | có | 1 đến 6: `styles`, `travelers`, `budget`, `origin`, `when`, `length` |
-| `choice` | không | Id nút của bước (`OPTIONS`, `src/domain/discovery.py:191`); bước 1 là mảng id. `null` khi khách nhập tay hoặc bỏ qua |
+| `choice` | không | Id nút của bước (`OPTIONS`, `src/domain/discovery.py:201`); bước 1 là mảng id. `null` khi khách nhập tay hoặc bỏ qua |
 | `answers` | không | Giá trị khách nhập khi `choice` là `null`, chỉ các trường của bước đó: `travel_styles`, `travelers`, `budget_amount`, `origin`, `start_date` (không ở quá khứ), `length_days`. Bước 6 nhận thêm `notes` cạnh một nút |
 
-Server đổi nút sang giá trị (`answer_for`, `src/domain/discovery.py:204`), gộp vào `metadata.answers` và `request_draft` của hội thoại, ghi `choices[step]`, và đặt `step` bằng giá trị lớn hơn giữa bước cũ và bước vừa trả lời. `choice` và `answers` cùng rỗng là bỏ qua bước.
+Server đổi nút sang giá trị (`answer_for`, `src/domain/discovery.py:214`), gộp vào `metadata.answers` và `request_draft` của hội thoại, ghi `choices[step]`, và đặt `step` bằng giá trị lớn hơn giữa bước cũ và bước vừa trả lời. `choice` và `answers` cùng rỗng là bỏ qua bước.
 
 Output 200: `data` là `MessageOut` (xem `GET /conversations/{conversation_id}`).
 
@@ -614,3 +617,61 @@ Output 200:
 - `messages`: tin nhắn của user; `intents`: tin nhắn trả lời theo intent; `trip_forms`: form tạo trip trong chat theo trạng thái (`open`, `created`, `canceled`).
 - `destinations`: tối đa 10, nhiều trip nhất trước.
 - Các list `{ key, count }` xếp theo `count` giảm dần, rồi theo `key`.
+
+## Ontology
+
+Kho chuyến đi thật cho tab Ontology của trang `/dashboard`, chỉ đọc. Định nghĩa nằm ở `src/domain/ontology.py`, dữ liệu do `scripts/import_trips.py` nhập từ file Excel. Code: `src/api/routes/ontology.py`.
+
+Ba endpoint này không cần xác thực, giống `/stats/*`, và sẽ theo `/stats/*` khi có quyền admin. Email, link và số điện thoại đã bị xóa lúc nhập; tên người thì code không nhận ra, người nhập phải soát báo cáo `--check`. Tên file không được lưu.
+
+Loại node, loại cạnh và thuộc tính đã bỏ khỏi định nghĩa thì không được trả về, kể cả khi còn trong database.
+
+### GET /ontology
+
+Không có tham số.
+
+Output 200 (rút gọn):
+
+```json
+{
+  "nodes": [
+    { "type": "Trip", "label": { "vi": "Chuyến đi", "en": "Trip" }, "group": "trip", "count": 4,
+      "props": [{ "name": "days", "type": "integer", "label": { "vi": "Số ngày", "en": "Days" } }] }
+  ],
+  "edges": [{ "type": "to", "source": "Trip", "target": "Destination", "label": { "vi": "đến", "en": "to" } }]
+}
+```
+
+- `group`: `request`, `trip` hoặc `shared`. `props[].type`: `text`, `integer`, `number`, `money` (VND) hoặc `date`.
+- `count`: số node đang lưu; `null` với `Request` vì loại này chỉ có trong sơ đồ.
+
+### GET /ontology/nodes
+
+Query: `type` (một loại node, bỏ trống là mọi loại), `q` (tối đa 100 ký tự, dài hơn trả 422).
+
+Output 200: tối đa 50 node, xếp theo loại, nhãn rồi id.
+
+```json
+[{ "id": 1, "type": "Destination", "label": "Quy Nhơn", "props": { "name": "Quy Nhơn", "country": "VN", "lat": 13.77, "lon": 109.22 } }]
+```
+
+- `q` khớp với một phần của nhãn, không phân biệt hoa thường. Với node dùng chung (điểm đến, địa điểm, phong cách, tháng), `q` còn khớp khi bỏ dấu: `quy nhon` tìm ra `Quy Nhơn`. `%` và `_` là ký tự thường.
+- `type` không có trong định nghĩa trả về mảng rỗng.
+
+### GET /ontology/nodes/{node_id}
+
+Output 200:
+
+```json
+{
+  "node": { "id": 1, "type": "Destination", "label": "Quy Nhơn", "props": {} },
+  "neighbours": [{ "edge": "to", "direction": "in", "node": { "id": 7, "type": "Trip", "label": "Quy Nhơn 12/2025", "props": {} } }],
+  "truncated": false,
+  "real_trips": { "trips": 2, "basis": "actual", "cost_per_person_vnd": 4000000, "includes_travel": false, "min_days": 3, "max_days": 4 }
+}
+```
+
+- `direction`: `out` khi cạnh đi ra từ node đang xem, `in` khi đi vào.
+- `neighbours`: tối đa 100 node; `truncated` là `true` khi còn nữa.
+- `real_trips`: chỉ có với `Destination`, loại khác là `null`. Chỉ tính các chuyến có chi phí thật (`basis` = `actual`); không có thì các chuyến có chi phí dự kiến (`planned`); không có nữa thì mọi chuyến, khi đó `basis` và `cost_per_person_vnd` là `null`. Chi phí là trung vị mỗi người (VND); ở endpoint này luôn chưa gồm tiền đi lại (`includes_travel` = `false`).
+- Lỗi: 404 khi không có node. Id đổi sau mỗi lần nhập.

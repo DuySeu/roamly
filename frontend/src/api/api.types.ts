@@ -272,6 +272,8 @@ export interface SuggestionCard {
   source_ids: number[];
   // The pages behind the card, up to 3; absent on messages saved before cards carried links
   sources?: CitedSource[];
+  // What the stored real trips to this place show; absent when none matched and on older messages
+  real_trips?: RealTrips;
   // Only on messages saved before the comparison fields below
   why?: string;
   highlights?: string[];
@@ -486,4 +488,58 @@ export interface UsageStats {
   destinations: { name: string; country: string; trips: number }[];
   styles: StatCount[];
   models: { model_id: string; calls: number; errors: number }[];
+}
+
+export type OntologyLabel = Record<Language, string>;
+export type OntologyGroup = "request" | "trip" | "shared";
+
+export interface OntologyProp {
+  name: string;
+  type: "text" | "integer" | "number" | "money" | "date";
+  label: OntologyLabel;
+}
+
+// count is null for a type that only exists in the diagram
+export interface OntologyNodeType {
+  type: string;
+  label: OntologyLabel;
+  group: OntologyGroup;
+  count: number | null;
+  props: OntologyProp[];
+}
+
+export interface OntologyEdgeType {
+  type: string;
+  source: string;
+  target: string;
+  label: OntologyLabel;
+}
+
+export interface OntologySchema {
+  nodes: OntologyNodeType[];
+  edges: OntologyEdgeType[];
+}
+
+export interface OntologyNode {
+  id: number;
+  type: string;
+  label: string;
+  props: Record<string, string | number>;
+}
+
+// What the real trips to a destination cost (VND per person) and how long they were
+export interface RealTrips {
+  trips: number;
+  basis: "actual" | "planned" | null;
+  cost_per_person_vnd: number | null;
+  includes_travel: boolean;
+  min_days: number;
+  max_days: number;
+}
+
+export interface OntologyNodeDetail {
+  node: OntologyNode;
+  neighbours: { edge: string; direction: "out" | "in"; node: OntologyNode }[];
+  truncated: boolean;
+  real_trips: RealTrips | null;
 }

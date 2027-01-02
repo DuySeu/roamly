@@ -20,7 +20,7 @@ from domain.budget import cost_lines, total_cost_vnd
 from domain.currency import HOME_CURRENCY, to_vnd
 from domain.fixed_choices import MODE_LABELS
 from domain.plan import CATEGORY_LABELS_VI, ChecklistItem, Plan, PlanItem
-from domain.trip_request import Language, TripRequest, budget_total_vnd
+from domain.trip_request import STYLE_LABELS, Language, TripRequest, budget_total_vnd
 
 FIRST_ROW = 3
 # The template's last Itinerary row and the last Checklist row that its formulas cover
@@ -39,6 +39,8 @@ LABELS_EN: Mapping[str, str] = {
     "Tiền tệ": "Currency",
     '="Tỷ giá => "&$J$3': '="Rate => "&$J$3',
     "Số người": "Travelers",
+    "Địa điểm": "Place",
+    "Điểm (1-5)": "Rating (1-5)",
     # Checklist
     "Chi phí": "Cost",
     "Giá(/người)": "Price (/person)",
@@ -84,17 +86,6 @@ STATUS_TEXT: Mapping[Language, Mapping[str, str]] = {
 }
 ESTIMATE_TEXT: Mapping[Language, str] = {"en": "(estimate)", "vi": "(ước tính)"}
 PER_PERSON_TEXT: Mapping[Language, str] = {"en": " per person", "vi": "/người"}
-VI_STYLES = {
-    "relax": "Nghỉ dưỡng",
-    "adventure": "Phiêu lưu",
-    "culture": "Văn hóa",
-    "food": "Ẩm thực",
-    "nature": "Thiên nhiên",
-    "nightlife": "Cuộc sống về đêm",
-    "shopping": "Mua sắm",
-    "luxury": "Sang trọng",
-    "budget": "Tiết kiệm",
-}
 
 
 # One Checklist row: label, price per person (None when unpriced), currency, ticked
@@ -260,8 +251,7 @@ def _weather_text(plan: Plan, language: Language) -> str | None:
 
 # Trip info in column L, then the cost rows and the checklist items from row 3
 def _fill_checklist(ws: Worksheet, plan: Plan, request: TripRequest, currency: str) -> None:
-    vi = request.language == "vi"
-    styles = ", ".join(VI_STYLES[s] if vi else s.capitalize() for s in request.travel_styles)
+    styles = ", ".join(STYLE_LABELS[request.language][s] for s in request.travel_styles)
     chosen = next((a for a in plan.accommodation if a.chosen), None)
     ws["L2"] = request.destination.name
     ws["L3"] = request.origin
